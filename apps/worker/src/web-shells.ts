@@ -1,3 +1,14 @@
+import type { Presentation, PresentationSession } from '@agora/contracts';
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function serializeInlineJson(data: unknown): string {
   return JSON.stringify(data)
     .replace(/</g, '\\u003c')
@@ -504,6 +515,36 @@ export function renderAdminPageShell(): string {
         </div>
       </section>
 
+      <section class="card" aria-labelledby="github-sync-heading">
+        <h2 id="github-sync-heading">Import / Sync from GitHub</h2>
+        <p style="color: var(--color-muted); font-size: 0.9rem; margin-top: 0;">
+          Import or synchronize a presentation repository from GitHub. Agora fetches the repository archive, extracts slides and static assets, and maps 2D coordinates automatically.
+        </p>
+        <div style="display: grid; gap: 0.75rem;">
+          <div>
+            <label for="github-repo-url">GitHub Repository URL *</label>
+            <input id="github-repo-url" type="text" placeholder="https://github.com/owner/repo" required style="margin-bottom: 0;" />
+          </div>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <div style="flex: 1; min-width: 130px;">
+              <label for="github-branch">Branch (optional)</label>
+              <input id="github-branch" type="text" placeholder="main" style="margin-bottom: 0;" />
+            </div>
+            <div style="flex: 1; min-width: 130px;">
+              <label for="github-root-folder">Subfolder (optional)</label>
+              <input id="github-root-folder" type="text" placeholder="e.g. deck or slides" style="margin-bottom: 0;" />
+            </div>
+            <div style="flex: 2; min-width: 180px;">
+              <label for="github-deck-title">Title Override (optional)</label>
+              <input id="github-deck-title" type="text" placeholder="Optional title override" style="margin-bottom: 0;" />
+            </div>
+          </div>
+          <div>
+            <button id="btn-github-sync" type="button" class="btn-primary">Import / Sync Deck</button>
+          </div>
+        </div>
+      </section>
+
       <section class="card" aria-labelledby="create-pres-heading">
         <h2 id="create-pres-heading">Create Presentation (Manual)</h2>
         <form id="create-pres-form">
@@ -576,14 +617,22 @@ export function renderAdminPageShell(): string {
 
           presList.innerHTML = list.map((p) => {
             const slideCount = p.slides ? p.slides.length : 0;
+            const gitHubMeta = p.githubRepoUrl
+              ? '<span class="pres-meta" style="color: #60a5fa; display: block; margin-top: 0.25rem;">GitHub: <a href="' + p.githubRepoUrl + '" target="_blank" rel="noopener" style="color: #93c5fd; text-decoration: underline;">' + p.githubRepoUrl.replace("https://github.com/", "").replace("http://github.com/", "") + '</a> (' + (p.githubBranch || 'main') + ')</span>'
+              : '';
+            const gitHubSyncBtn = p.githubRepoUrl
+              ? '<button type="button" class="btn-outline btn-sync-github" data-id="' + p.id + '" data-url="' + p.githubRepoUrl + '" data-branch="' + (p.githubBranch || '') + '">Sync with GitHub</button>'
+              : '';
             return '<div class="pres-card" data-id="' + p.id + '">' +
               '<div class="pres-header">' +
                 '<h3 class="pres-title">' + (p.title || 'Untitled') + '</h3>' +
                 '<span class="pres-meta">' + slideCount + ' slide' + (slideCount === 1 ? '' : 's') + ' &bull; rev ' + (p.revision || '1') + '</span>' +
               '</div>' +
+              gitHubMeta +
               (p.description ? '<p style="margin: 0; color: var(--color-muted); font-size: 0.9rem;">' + p.description + '</p>' : '') +
               '<div class="pres-actions">' +
                 '<a href="/deck/' + encodeURIComponent(p.id) + '/index.html" target="_blank" rel="noopener" class="btn-outline" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">View Deck</a>' +
+                gitHubSyncBtn +
                 '<button type="button" class="btn-primary btn-launch" data-id="' + p.id + '">Start Live Session</button>' +
                 '<button type="button" class="btn-danger btn-delete" data-id="' + p.id + '" data-title="' + (p.title || 'Untitled').replace(/"/g, '&quot;') + '">Delete</button>' +
               '</div>' +
@@ -609,6 +658,28 @@ export function renderAdminPageShell(): string {
               setStatus('Live session started!');
             } catch (err) {
               setStatus('Error starting session: ' + err.message, true);
+            }
+          });
+        });
+
+        document.querySelectorAll('.btn-sync-github').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const id = btn.getAttribute('data-id');
+            const repoUrl = btn.getAttribute('data-url');
+            const branch = btn.getAttribute('data-branch') || undefined;
+            btn.disabled = true;
+            btn.textContent = 'Syncing...';
+            try {
+              const res = await api('/presentations/github-sync', {
+                method: 'POST',
+                body: JSON.stringify({ presentationId: id, repoUrl, branch }),
+              });
+              setStatus('Presentation synced with GitHub! Revision: ' + (res.presentation ? res.presentation.revision : 'updated'));
+              loadPresentations();
+            } catch (err) {
+              btn.disabled = false;
+              btn.textContent = 'Sync with GitHub';
+              setStatus('GitHub sync failed: ' + err.message, true);
             }
           });
         });
@@ -764,6 +835,43 @@ export function renderAdminPageShell(): string {
           setStatus('Error uploading deck: ' + err.message, true);
           uploadBtn.disabled = false;
           uploadBtn.textContent = 'Upload & Parse Deck';
+        }
+      });
+
+      const btnGitHubSync = document.getElementById('btn-github-sync');
+      const gitHubRepoUrlInput = document.getElementById('github-repo-url');
+      const gitHubBranchInput = document.getElementById('github-branch');
+      const gitHubRootFolderInput = document.getElementById('github-root-folder');
+      const gitHubTitleInput = document.getElementById('github-deck-title');
+
+      btnGitHubSync.addEventListener('click', async () => {
+        const repoUrl = gitHubRepoUrlInput.value.trim();
+        if (!repoUrl) {
+          setStatus('Please enter a GitHub repository URL.', true);
+          return;
+        }
+        const branch = gitHubBranchInput.value.trim() || undefined;
+        const rootFolder = gitHubRootFolderInput.value.trim() || undefined;
+        const presentationTitle = gitHubTitleInput.value.trim() || undefined;
+
+        btnGitHubSync.disabled = true;
+        btnGitHubSync.textContent = 'Importing from GitHub...';
+        try {
+          const res = await api('/presentations/github-sync', {
+            method: 'POST',
+            body: JSON.stringify({ repoUrl, branch, rootFolder, presentationTitle }),
+          });
+          setStatus('Imported from GitHub! Parsed ' + (res.slides ? res.slides.length : 0) + ' slide(s).');
+          gitHubRepoUrlInput.value = '';
+          gitHubBranchInput.value = '';
+          gitHubRootFolderInput.value = '';
+          gitHubTitleInput.value = '';
+          loadPresentations();
+        } catch (err) {
+          setStatus('GitHub sync failed: ' + err.message, true);
+        } finally {
+          btnGitHubSync.disabled = false;
+          btnGitHubSync.textContent = 'Import / Sync Deck';
         }
       });
 
@@ -1481,4 +1589,399 @@ export function injectAgoraRevealPlugin(html: string): string {
     return html.replace(/<\/body>/i, `${injection}\n</body>`);
   }
   return `${html}\n${injection}`;
+}
+
+/**
+ * Route: GET /projector/:sessionId (when deck assets are present)
+ * Full-screen interactive Reveal.js projector view with real-time slide synchronization,
+ * floating non-intrusive HUD (QR code, join URL, active attendee count),
+ * animated emoji reaction stream (👍, 🤔, ❤️, 😴), and real-time poll overlay modal.
+ * Includes offline keyboard fallback.
+ */
+export function renderProjectorDeckPageShell(
+  session: PresentationSession,
+  presentation: Presentation,
+): string {
+  const safeSessionId = serializeInlineJson(session.id);
+  const safePresId = serializeInlineJson(presentation.id);
+  const qrSrc =
+    session.qrCodeDataUrl ||
+    `data:image/svg+xml;utf8,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/><text y="50" font-size="8" fill="#000">Agora QR</text></svg>`,
+    )}`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${escapeHtml(presentation.title)} — Agora Projector View</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --color-bg: #000000;
+        --color-surface: rgba(15, 23, 42, 0.9);
+        --color-border: rgba(255, 255, 255, 0.12);
+        --color-text: #f8fafc;
+        --color-muted: #94a3b8;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--color-bg);
+        color: var(--color-text);
+      }
+      #projector-deck-frame {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        border: none;
+        z-index: 1;
+        background: #000000;
+      }
+      #projector-hud {
+        position: fixed;
+        bottom: 24px;
+        right: 24px;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 14px;
+        background: var(--color-surface);
+        backdrop-filter: blur(10px);
+        border: 1px solid var(--color-border);
+        border-radius: 14px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        pointer-events: auto;
+        user-select: none;
+      }
+      .hud-qr {
+        width: 44px;
+        height: 44px;
+        border-radius: 6px;
+        background: #ffffff;
+        padding: 2px;
+        object-fit: contain;
+      }
+      .hud-info {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .hud-label {
+        font-size: 0.75rem;
+        color: var(--color-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        font-weight: 600;
+      }
+      .hud-url {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: #93c5fd;
+        text-decoration: none;
+      }
+      .hud-url:hover {
+        text-decoration: underline;
+      }
+      .hud-counter {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: #f8fafc;
+        border-left: 1px solid rgba(255, 255, 255, 0.15);
+        padding-left: 12px;
+      }
+      #reaction-stream {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+        z-index: 60;
+      }
+      @keyframes floatUpAndFade {
+        0% {
+          opacity: 0;
+          transform: translateY(0) scale(0.6);
+        }
+        15% {
+          opacity: 1;
+          transform: translateY(-30px) scale(1.2);
+        }
+        75% {
+          opacity: 0.95;
+          transform: translateY(-200px) scale(1.0);
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(-300px) scale(0.8);
+        }
+      }
+      .floating-reaction {
+        position: absolute;
+        bottom: 30px;
+        font-size: 2.75rem;
+        user-select: none;
+        animation: floatUpAndFade 3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+      }
+      #poll-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(5, 7, 13, 0.85);
+        backdrop-filter: blur(8px);
+        display: none;
+        place-items: center;
+        z-index: 70;
+        padding: 1.5rem;
+      }
+      .poll-modal-card {
+        background: #0f172a;
+        border: 1px solid var(--color-border);
+        border-radius: 20px;
+        padding: 2rem;
+        max-width: 650px;
+        width: 100%;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+        color: #f8fafc;
+      }
+      .poll-modal-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 1.5rem;
+      }
+      .poll-modal-title {
+        margin: 0;
+        font-size: 1.5rem;
+        font-weight: 700;
+      }
+      .poll-close-btn {
+        background: transparent;
+        border: none;
+        color: var(--color-muted);
+        font-size: 1.75rem;
+        cursor: pointer;
+        line-height: 1;
+        padding: 0.25rem;
+      }
+      .poll-close-btn:hover {
+        color: #ffffff;
+      }
+      .poll-options-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 1rem;
+      }
+      .poll-option-row {
+        display: grid;
+        gap: 0.35rem;
+      }
+      .poll-option-meta {
+        display: flex;
+        justify-content: space-between;
+        font-weight: 600;
+        font-size: 0.95rem;
+      }
+      .poll-bar-track {
+        height: 14px;
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .poll-bar-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #3b82f6 0%, #8b5cf6 100%);
+        border-radius: 999px;
+        transition: width 0.4s ease-out;
+      }
+      .poll-modal-footer {
+        margin-top: 1.25rem;
+        text-align: right;
+        color: var(--color-muted);
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <iframe
+      id="projector-deck-frame"
+      src="/deck/${encodeURIComponent(presentation.id)}/index.html?sessionId=${encodeURIComponent(session.id)}&role=projection"
+      title="${escapeHtml(presentation.title)} slide deck"
+      allow="autoplay; fullscreen"
+      tabindex="0"
+    ></iframe>
+
+    <div id="reaction-stream" aria-hidden="true"></div>
+
+    <aside id="projector-hud" aria-label="Session connection and attendee metrics">
+      <img src="${qrSrc}" alt="Audience Join QR code" class="hud-qr" />
+      <div class="hud-info">
+        <span class="hud-label">Join live at</span>
+        <a href="/audience/${encodeURIComponent(session.id)}" class="hud-url" target="_blank" rel="noopener">/audience/${escapeHtml(session.id)}</a>
+      </div>
+      <div class="hud-counter" aria-live="polite" title="Active attendees">
+        <span>👥</span>
+        <span id="attendee-count">${session.connectedParticipants || 0}</span>
+      </div>
+    </aside>
+
+    <div id="poll-overlay" role="dialog" aria-modal="true" aria-labelledby="poll-modal-title">
+      <div class="poll-modal-card">
+        <div class="poll-modal-header">
+          <h2 id="poll-modal-title" class="poll-modal-title">Live Poll Results</h2>
+          <button id="btn-close-poll" class="poll-close-btn" aria-label="Close poll results">&times;</button>
+        </div>
+        <ul id="poll-modal-options" class="poll-options-list"></ul>
+        <footer id="poll-modal-footer" class="poll-modal-footer">Total Votes: 0</footer>
+      </div>
+    </div>
+
+    <script>
+      const sessionId = ${safeSessionId};
+      const presentationId = ${safePresId};
+      const frame = document.getElementById('projector-deck-frame');
+      const attendeeCountEl = document.getElementById('attendee-count');
+      const reactionStream = document.getElementById('reaction-stream');
+      const pollOverlay = document.getElementById('poll-overlay');
+      const pollTitleEl = document.getElementById('poll-modal-title');
+      const pollOptionsEl = document.getElementById('poll-modal-options');
+      const pollFooterEl = document.getElementById('poll-modal-footer');
+      const closePollBtn = document.getElementById('btn-close-poll');
+
+      closePollBtn.addEventListener('click', () => {
+        pollOverlay.style.display = 'none';
+      });
+
+      function renderPollResults(data) {
+        if (!data) return;
+        const summary = data.summary || data;
+        const totalVotes = typeof summary.totalResponses === 'number' ? summary.totalResponses : (data.totalVotes || 0);
+        const counts = summary.countsByOptionId || data.results || {};
+        const options = summary.options || [];
+
+        pollTitleEl.textContent = summary.question || 'Live Poll Results';
+        pollFooterEl.textContent = 'Total Responses: ' + totalVotes;
+
+        const optionEntries = options.length > 0
+          ? options.map(opt => ({ id: opt.id, label: opt.label || opt.text || opt.id, count: counts[opt.id] || 0 }))
+          : Object.entries(counts).map(([id, count]) => ({ id, label: id, count }));
+
+        const total = Math.max(1, totalVotes);
+        pollOptionsEl.innerHTML = optionEntries.map(item => {
+          const pct = totalVotes > 0 ? Math.round((item.count / total) * 100) : 0;
+          return '<li class="poll-option-row">' +
+            '<div class="poll-option-meta">' +
+              '<span>' + item.label + '</span>' +
+              '<span>' + item.count + ' (' + pct + '%)</span>' +
+            '</div>' +
+            '<div class="poll-bar-track">' +
+              '<div class="poll-bar-fill" style="width: ' + pct + '%"></div>' +
+            '</div>' +
+          '</li>';
+        }).join('');
+
+        pollOverlay.style.display = 'grid';
+      }
+
+      function spawnReaction(emoji) {
+        if (!emoji) return;
+        const el = document.createElement('div');
+        el.className = 'floating-reaction';
+        el.textContent = emoji;
+        el.style.left = (70 + Math.random() * 25) + '%';
+        reactionStream.appendChild(el);
+        setTimeout(() => el.remove(), 3000);
+      }
+
+      // Offline fallback & Keyboard Navigation forwarding
+      window.addEventListener('keydown', (e) => {
+        const navKeys = ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', ' ', 'PageDown', 'PageUp'];
+        if (navKeys.includes(e.key)) {
+          if (frame && frame.contentWindow) {
+            try {
+              const reveal = frame.contentWindow.Reveal;
+              if (reveal) {
+                if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+                  reveal.next();
+                } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+                  reveal.prev();
+                } else if (e.key === 'ArrowDown') {
+                  reveal.down();
+                } else if (e.key === 'ArrowUp') {
+                  reveal.up();
+                }
+              }
+              frame.contentWindow.dispatchEvent(
+                new KeyboardEvent('keydown', { key: e.key, code: e.code, bubbles: true })
+              );
+            } catch (_) {}
+          }
+        }
+      });
+
+      // WebSocket synchronization
+      let ws = null;
+      let retryDelay = 1000;
+
+      function connectWS() {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = protocol + '//' + window.location.host + '/api/v1/sessions/' + encodeURIComponent(sessionId) + '/ws?role=projection';
+        ws = new WebSocket(wsUrl);
+
+        ws.addEventListener('open', () => {
+          retryDelay = 1000;
+        });
+
+        ws.addEventListener('message', (ev) => {
+          try {
+            const event = JSON.parse(ev.data);
+            if (!event || !event.type) return;
+
+            if (event.type === 'slide.changed' && event.payload) {
+              const p = event.payload;
+              if (frame && frame.contentWindow && frame.contentWindow.Reveal) {
+                try {
+                  frame.contentWindow.Reveal.slide(p.horizontalIndex, p.verticalIndex || 0);
+                } catch (_) {}
+              }
+            } else if (event.type === 'reaction.added' && event.payload) {
+              spawnReaction(event.payload.reaction);
+            } else if (event.type === 'poll.results') {
+              if (event.payload && event.payload.resultsRevealed) {
+                renderPollResults(event.payload);
+              }
+            } else if (event.type === 'session.joined' && event.payload) {
+              if (typeof event.payload.connectedParticipants === 'number') {
+                attendeeCountEl.textContent = String(event.payload.connectedParticipants);
+              }
+            } else if (event.type === 'session.state' && event.payload) {
+              if (typeof event.payload.connectedParticipants === 'number') {
+                attendeeCountEl.textContent = String(event.payload.connectedParticipants);
+              }
+            }
+          } catch (_) {}
+        });
+
+        ws.addEventListener('close', () => {
+          setTimeout(connectWS, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 10000);
+        });
+      }
+
+      connectWS();
+      window.addEventListener('beforeunload', () => ws?.close());
+    </script>
+  </body>
+</html>`;
 }

@@ -221,6 +221,73 @@
         }
       }
     },
+    "/api/v1/presentations/github-sync": {
+      "post": {
+        "tags": ["Presentations"],
+        "operationId": "syncPresentationGitHub",
+        "summary": "Import or sync Reveal.js presentation repository from GitHub",
+        "security": [
+          {
+            "AdminBearerAuth": []
+          },
+          {
+            "AdminHeaderToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubSyncInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Synced existing presentation deck from GitHub",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubSyncResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Imported new presentation deck from GitHub",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubSyncResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid GitHub repository URL or corrupted archive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/presentations/{id}": {
       "parameters": [
         {
@@ -2621,11 +2688,68 @@
               "$ref": "#/components/schemas/SlideMetadata"
             }
           },
+          "githubRepoUrl": {
+            "type": "string"
+          },
+          "githubBranch": {
+            "type": "string"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
           },
           "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "GitHubSyncInput": {
+        "type": "object",
+        "required": ["repoUrl"],
+        "properties": {
+          "repoUrl": {
+            "type": "string",
+            "description": "GitHub repository URL"
+          },
+          "branch": {
+            "type": "string",
+            "description": "Optional Git branch name (defaults to main)"
+          },
+          "presentationTitle": {
+            "type": "string",
+            "description": "Optional presentation title override"
+          },
+          "rootFolder": {
+            "type": "string",
+            "description": "Optional subfolder containing presentation files"
+          },
+          "presentationId": {
+            "type": "string",
+            "description": "Optional existing presentation ID to update"
+          }
+        }
+      },
+      "GitHubSyncResponse": {
+        "type": "object",
+        "required": ["presentation", "slides", "fileCount", "deckUrl", "syncedAt"],
+        "properties": {
+          "presentation": {
+            "$ref": "#/components/schemas/Presentation"
+          },
+          "slides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlideMetadata"
+            }
+          },
+          "fileCount": {
+            "type": "integer"
+          },
+          "deckUrl": {
+            "type": "string"
+          },
+          "syncedAt": {
             "type": "string",
             "format": "date-time"
           }

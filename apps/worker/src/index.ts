@@ -54,8 +54,16 @@ import {
   renderAgoraRevealPluginJs,
   renderAudiencePageShell,
   renderLandingPageShell,
+  renderProjectorDeckPageShell,
 } from './web-shells';
-import { getMimeType, isZipBuffer, unzipArchive, type ZipEntry } from './zip-parser';
+import {
+  getMimeType,
+  isZipBuffer,
+  parseGitHubUrl,
+  unpackArchive,
+  unzipArchive,
+  type ZipEntry,
+} from './zip-parser';
 
 export * from './cloudflare-emulator';
 export * from './openapi';
@@ -1801,8 +1809,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     await db
       .prepare(
         `INSERT OR REPLACE INTO presentations
-         (id, title, description, event_name, revision, revision_hash, status, ending_slide_id, branding_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, title, description, event_name, revision, revision_hash, status, ending_slide_id, branding_json, github_repo_url, github_branch, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         presentation.id,
@@ -1814,6 +1822,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         presentation.status,
         presentation.endingSlideId,
         JSON.stringify(presentation.branding || { colors: {} }),
+        presentation.githubRepoUrl ?? null,
+        presentation.githubBranch ?? null,
         presentation.createdAt || new Date().toISOString(),
         presentation.updatedAt || new Date().toISOString(),
       )
@@ -1955,6 +1965,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       endingSlideId: String(row.ending_slide_id),
       branding,
       slides,
+      githubRepoUrl: row.github_repo_url ? String(row.github_repo_url) : undefined,
+      githubBranch: row.github_branch ? String(row.github_branch) : undefined,
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
     };
@@ -2001,6 +2013,36 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       })),
     );
     return presentation;
+  }
+
+  async function hasUploadedDeck(
+    env: WorkerEnv | undefined,
+    memStore: typeof store,
+    presentationId: string,
+    revision: string,
+  ): Promise<boolean> {
+    const r2Key = `presentations/${presentationId}/${revision}/deck/index.html`;
+    if (memStore.assetBlobs.has(r2Key)) return true;
+    const inMemAssets = memStore.assets.get(presentationId);
+    if (inMemAssets?.some((a) => a.kind === 'deck-asset' && a.r2Key.endsWith('/index.html'))) {
+      return true;
+    }
+    const db = asD1(env);
+    if (db) {
+      const row = await db
+        .prepare(
+          `SELECT 1 FROM asset_manifests WHERE presentation_id = ? AND revision = ? AND r2_key LIKE '%/deck/index.html' LIMIT 1`,
+        )
+        .bind(presentationId, revision)
+        .first();
+      if (row) return true;
+    }
+    const r2 = asR2(env);
+    if (r2) {
+      const obj = await r2.get(r2Key);
+      if (obj) return true;
+    }
+    return false;
   }
 
   async function purgeStaleAssets(
@@ -2101,6 +2143,11 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       const payload = buildProjectorPagePayload(store, session, presentation);
       if (url.searchParams.get('fragment') === '1') {
         return htmlResponse(renderProjectorPageFragment(payload));
+      }
+
+      const hasDeck = await hasUploadedDeck(env, store, presentation.id, presentation.revision);
+      if (hasDeck) {
+        return htmlResponse(renderProjectorDeckPageShell(session, presentation));
       }
 
       return htmlResponse(renderProjectorPageShell(sessionId));
@@ -2447,6 +2494,224 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
           deckUrl: `/deck/${presentationId}/index.html`,
         },
         201,
+      );
+    }
+
+    // 1c. POST /api/v1/presentations/github-sync (Admin - Ingest or sync Reveal.js deck from GitHub repository)
+    if (method === 'POST' && path === '/api/v1/presentations/github-sync') {
+      if (!authorizeAdmin(request)) {
+        return errorResponse('Unauthorized: Admin authentication required', 401);
+      }
+
+      const body = (await request.json().catch(() => null)) as {
+        repoUrl?: string;
+        branch?: string;
+        presentationTitle?: string;
+        rootFolder?: string;
+        presentationId?: string;
+      } | null;
+
+      if (!body || !body.repoUrl || typeof body.repoUrl !== 'string') {
+        return errorResponse('Missing or invalid repoUrl in request body', 400);
+      }
+
+      const parsedRepo = parseGitHubUrl(body.repoUrl);
+      if (!parsedRepo) {
+        return errorResponse(
+          'Invalid GitHub repository URL. Must be in the format https://github.com/owner/repo',
+          400,
+        );
+      }
+
+      const owner = parsedRepo.owner;
+      const repo = parsedRepo.repo;
+      const requestedBranch = body.branch?.trim() || parsedRepo.branch || 'main';
+
+      // Fetch repository archive from GitHub
+      let archiveBytes: Uint8Array | null = null;
+      let usedBranch = requestedBranch;
+
+      const candidates = [
+        `https://codeload.github.com/${owner}/${repo}/tar.gz/refs/heads/${requestedBranch}`,
+        `https://api.github.com/repos/${owner}/${repo}/tarball/${requestedBranch}`,
+        `https://codeload.github.com/${owner}/${repo}/zip/refs/heads/${requestedBranch}`,
+      ];
+
+      if (requestedBranch === 'main') {
+        candidates.push(
+          `https://codeload.github.com/${owner}/${repo}/tar.gz/refs/heads/master`,
+          `https://codeload.github.com/${owner}/${repo}/zip/refs/heads/master`,
+        );
+      }
+
+      let fetchError = '';
+      for (const urlStr of candidates) {
+        try {
+          const ghRes = await fetch(urlStr, {
+            headers: {
+              'User-Agent': 'Agora-Sync-Agent/1.0',
+              Accept:
+                'application/vnd.github.v3+json, application/octet-stream, application/x-gzip, application/zip',
+            },
+          });
+          if (ghRes.ok) {
+            const buf = await ghRes.arrayBuffer();
+            if (buf.byteLength > 0) {
+              archiveBytes = new Uint8Array(buf);
+              if (urlStr.includes('/master')) {
+                usedBranch = 'master';
+              }
+              break;
+            }
+          } else {
+            fetchError = `GitHub responded with status ${ghRes.status} ${ghRes.statusText}`;
+          }
+        } catch (err: unknown) {
+          fetchError = err instanceof Error ? err.message : String(err);
+        }
+      }
+
+      if (!archiveBytes) {
+        return errorResponse(
+          `Failed to fetch repository from GitHub: ${fetchError || 'Repository or branch not accessible'}`,
+          400,
+        );
+      }
+
+      let entries: ZipEntry[];
+      try {
+        entries = await unpackArchive(archiveBytes, body.rootFolder);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'unsupported archive format';
+        return errorResponse(`Failed to extract repository archive: ${msg}`, 400);
+      }
+
+      const indexEntry = entries.find(
+        (e) => e.name === 'index.html' || e.name.toLowerCase().endsWith('/index.html'),
+      );
+      if (!indexEntry) {
+        return errorResponse(
+          'Repository archive must contain an index.html presentation entry point',
+          400,
+        );
+      }
+
+      const indexHtml = new TextDecoder('utf-8').decode(indexEntry.data);
+      const parsedDeck = parseRevealDeckHtml(indexHtml);
+
+      const targetPresentationId = body.presentationId?.trim();
+      let existingPresentation: Presentation | null = null;
+      if (targetPresentationId) {
+        existingPresentation = await hydratePresentationFromD1(env, targetPresentationId);
+      }
+      if (!existingPresentation) {
+        for (const pres of store.presentations.values()) {
+          if (
+            pres.githubRepoUrl &&
+            pres.githubRepoUrl.toLowerCase() === body.repoUrl.trim().toLowerCase()
+          ) {
+            existingPresentation = pres;
+            break;
+          }
+        }
+      }
+
+      const presentationId = existingPresentation
+        ? existingPresentation.id
+        : generateSecureId('pres');
+      const finalTitle =
+        body.presentationTitle?.trim() ||
+        (existingPresentation ? existingPresentation.title : parsedDeck.title) ||
+        'Untitled Presentation';
+
+      const slides: SlideMetadata[] = parsedDeck.slides.map((s) => ({
+        ...s,
+        presentationId,
+        title: sanitizeText(s.title),
+      }));
+
+      const revision = existingPresentation ? bumpRevision(existingPresentation.revision) : 'rev-1';
+      const now = new Date().toISOString();
+
+      const presentation: Presentation = {
+        id: presentationId,
+        title: sanitizeText(finalTitle),
+        description: existingPresentation?.description,
+        eventName: existingPresentation?.eventName,
+        revision,
+        revisionHash: sha256Hex(indexHtml),
+        status: existingPresentation ? existingPresentation.status : 'draft',
+        endingSlideId: slides[slides.length - 1]?.id || 'slide-1',
+        branding: existingPresentation?.branding || { colors: { primary: '#2563eb' } },
+        slides,
+        githubRepoUrl: body.repoUrl.trim(),
+        githubBranch: usedBranch,
+        createdAt: existingPresentation?.createdAt || now,
+        updatedAt: now,
+      };
+
+      store.presentations.set(presentationId, presentation);
+      store.slides.set(presentationId, slides);
+      await persistPresentationToD1(env, presentation, slides);
+
+      const r2 = asR2(env);
+      const db = asD1(env);
+      const createdAssets: AssetManifestEntry[] = [];
+
+      for (const entry of entries) {
+        const r2Key = `presentations/${presentationId}/${revision}/deck/${entry.name}`;
+        const contentType = getMimeType(entry.name);
+        store.assetBlobs.set(r2Key, { bytes: entry.data, contentType });
+        if (r2) {
+          await r2.put(r2Key, entry.data, { httpMetadata: { contentType } });
+        }
+
+        const assetEntry: AssetManifestEntry = {
+          assetId: generateSecureId('asset'),
+          presentationId,
+          revision,
+          kind: 'deck-asset',
+          r2Key,
+          contentType,
+          byteSize: entry.data.byteLength,
+          createdAt: now,
+        };
+        createdAssets.push(assetEntry);
+
+        if (db) {
+          await db
+            .prepare(
+              `INSERT OR REPLACE INTO asset_manifests
+               (asset_id, presentation_id, revision, kind, slide_id, r2_key, content_type, byte_size, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              assetEntry.assetId,
+              assetEntry.presentationId,
+              assetEntry.revision,
+              assetEntry.kind,
+              assetEntry.slideId ?? null,
+              assetEntry.r2Key,
+              assetEntry.contentType,
+              assetEntry.byteSize,
+              assetEntry.createdAt,
+            )
+            .run();
+        }
+      }
+
+      const existingAssets = store.assets.get(presentationId) || [];
+      store.assets.set(presentationId, existingAssets.concat(createdAssets));
+
+      return jsonResponse(
+        {
+          presentation,
+          slides,
+          fileCount: entries.length,
+          deckUrl: `/deck/${presentationId}/index.html`,
+          syncedAt: now,
+        },
+        existingPresentation ? 200 : 201,
       );
     }
 

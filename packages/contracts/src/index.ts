@@ -135,6 +135,8 @@ export interface Presentation {
   endingSlideId: string;
   branding: PresentationBranding;
   slides?: SlideMetadata[];
+  githubRepoUrl?: string;
+  githubBranch?: string;
   createdAt?: string;
   updatedAt?: string;
 }

@@ -2861,4 +2861,300 @@ describe('Worker HTTP API Integration Tests', () => {
     );
     expect(emptyRes.status).toBe(400);
   });
+
+  it('serves full-screen hosted projector deck view with floating HUD, reaction stream, and poll overlay when presentation has uploaded deck', async () => {
+    // 1. Ingest a Reveal deck with index.html
+    const presRes = await app.fetch(
+      new Request('https://api.agora.test/api/v1/presentations/upload', {
+        method: 'POST',
+        headers: {
+          'x-admin-token': adminSecret,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: 'Hosted Projector Deck Showcase',
+          html: `<!doctype html>
+<html>
+  <head><title>Keynote Presentation</title></head>
+  <body>
+    <div class="reveal"><div class="slides">
+      <section data-slide-id="slide-1"><h1>Cloud Native Architecture</h1></section>
+      <section data-slide-id="slide-2"><h2>Edge Compute Networks</h2></section>
+    </div></div>
+  </body>
+</html>`,
+        }),
+      }),
+    );
+    expect(presRes.status).toBe(201);
+    const presData = (await presRes.json()) as { presentation: Presentation };
+    const presentationId = presData.presentation.id;
+
+    // 2. Start a live session
+    const sessRes = await app.fetch(
+      new Request(`https://api.agora.test/api/v1/presentations/${presentationId}/sessions`, {
+        method: 'POST',
+        headers: {
+          'x-admin-token': adminSecret,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ status: 'live' }),
+      }),
+    );
+    expect(sessRes.status).toBe(201);
+    const sessionData = (await sessRes.json()) as PresentationSession;
+    const sessionId = sessionData.id;
+
+    // 3. GET /projector/:sessionId renders the full-screen hosted projector deck shell
+    const projectorRes = await app.fetch(
+      new Request(`https://api.agora.test/projector/${sessionId}`),
+    );
+    expect(projectorRes.status).toBe(200);
+    expect(projectorRes.headers.get('content-type')).toContain('text/html');
+    const html = await projectorRes.text();
+
+    // Verify title and full-screen Reveal iframe
+    expect(html).toContain('Agora Projector View');
+    expect(html).toContain('id="projector-deck-frame"');
+    expect(html).toContain(
+      `src="/deck/${encodeURIComponent(presentationId)}/index.html?sessionId=${encodeURIComponent(sessionId)}&role=projection"`,
+    );
+
+    // Verify non-intrusive floating HUD with join QR, join URL, and attendee count
+    expect(html).toContain('id="projector-hud"');
+    expect(html).toContain('class="hud-qr"');
+    expect(html).toContain(`/audience/${sessionId}`);
+    expect(html).toContain('id="attendee-count"');
+
+    // Verify floating emoji reaction stream
+    expect(html).toContain('id="reaction-stream"');
+    expect(html).toContain('floating-reaction');
+
+    // Verify real-time poll overlay modal with bar chart container and close button
+    expect(html).toContain('id="poll-overlay"');
+    expect(html).toContain('id="poll-modal-title"');
+    expect(html).toContain('id="poll-modal-options"');
+    expect(html).toContain('id="btn-close-poll"');
+
+    // Verify offline fallback and keyboard navigation forwarding
+    expect(html).toContain('ArrowRight');
+    expect(html).toContain('ArrowLeft');
+    expect(html).toContain('reveal.next()');
+    expect(html).toContain('reveal.prev()');
+
+    // Verify WebSocket connection with retry
+    expect(html).toContain('/ws?role=projection');
+    expect(html).toContain('slide.changed');
+    expect(html).toContain('reaction.added');
+    expect(html).toContain('poll.results');
+
+    // 4. Verify fragment endpoint continues to work without leak of private controls
+    const fragmentRes = await app.fetch(
+      new Request(`https://api.agora.test/projector/${sessionId}?fragment=1`),
+    );
+    expect(fragmentRes.status).toBe(200);
+    const fragmentHtml = await fragmentRes.text();
+    expect(fragmentHtml).not.toContain('data-action="nav-right"');
+    expect(fragmentHtml).not.toContain('Complete Session');
+  });
+
+  it('imports and synchronizes presentations from GitHub repositories via POST /api/v1/presentations/github-sync', async () => {
+    // 1. Authentication guards
+    const unauthRes = await app.fetch(
+      new Request('https://api.agora.test/api/v1/presentations/github-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repoUrl: 'https://github.com/agora/slides' }),
+      }),
+    );
+    expect(unauthRes.status).toBe(401);
+
+    const badUrlRes = await app.fetch(
+      new Request('https://api.agora.test/api/v1/presentations/github-sync', {
+        method: 'POST',
+        headers: { 'x-admin-token': adminSecret, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repoUrl: 'https://not-github.com/slides' }),
+      }),
+    );
+    expect(badUrlRes.status).toBe(400);
+    expect((await badUrlRes.json()) as { error: string }).toMatchObject({
+      error: expect.stringContaining('Invalid GitHub repository URL'),
+    });
+
+    // 2. Prepare mock tarball archive with Reveal.js presentation
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agora-gh-sync-'));
+    const deckDir = path.join(tmpDir, 'owner-repo-commit123');
+    fs.mkdirSync(deckDir, { recursive: true });
+
+    const deckHtml = `<!doctype html>
+<html>
+  <head><title>GitHub Synchronized Deck</title></head>
+  <body>
+    <div class="reveal"><div class="slides">
+      <section data-slide-id="intro" data-title="GitHub Sync Intro"><h1>Synced from GitHub</h1></section>
+      <section data-slide-id="features" data-title="Live Capabilities"><h2>Real-Time Sync</h2></section>
+    </div></div>
+  </body>
+</html>`;
+    fs.writeFileSync(path.join(deckDir, 'index.html'), deckHtml, 'utf8');
+    fs.mkdirSync(path.join(deckDir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(deckDir, 'assets', 'style.css'), 'body { margin: 0; }', 'utf8');
+
+    const tarPath = path.join(tmpDir, 'archive.tar.gz');
+    execSync(`tar -czf "${tarPath}" -C "${tmpDir}" owner-repo-commit123`);
+    const tarBytes = fs.readFileSync(tarPath);
+
+    // Mock global fetch for GitHub archive download
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async (input, init) => {
+        const urlStr =
+          typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+        if (urlStr.includes('github.com')) {
+          return new Response(tarBytes, {
+            status: 200,
+            headers: { 'Content-Type': 'application/x-gzip' },
+          });
+        }
+        return originalFetch(input, init);
+      };
+
+      // 3. Import new presentation from GitHub
+      const syncRes = await app.fetch(
+        new Request('https://api.agora.test/api/v1/presentations/github-sync', {
+          method: 'POST',
+          headers: {
+            'x-admin-token': adminSecret,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            repoUrl: 'https://github.com/my-org/my-presentation',
+            branch: 'main',
+            presentationTitle: 'My GitHub Presentation',
+          }),
+        }),
+      );
+
+      expect(syncRes.status).toBe(201);
+      const syncData = (await syncRes.json()) as {
+        presentation: Presentation;
+        slides: SlideMetadata[];
+        fileCount: number;
+        deckUrl: string;
+        syncedAt: string;
+      };
+
+      const presId = syncData.presentation.id;
+      expect(presId).toBeDefined();
+      expect(syncData.presentation.title).toBe('My GitHub Presentation');
+      expect(syncData.presentation.githubRepoUrl).toBe('https://github.com/my-org/my-presentation');
+      expect(syncData.presentation.githubBranch).toBe('main');
+      expect(syncData.presentation.revision).toBe('rev-1');
+      expect(syncData.slides).toHaveLength(2);
+      expect(syncData.slides[0]?.title).toBe('GitHub Sync Intro');
+      expect(syncData.slides[1]?.title).toBe('Live Capabilities');
+      expect(syncData.deckUrl).toBe(`/deck/${presId}/index.html`);
+      expect(syncData.syncedAt).toBeDefined();
+
+      // 4. Verify deck assets are served with RevealAudience plugin injected
+      const deckRes = await app.fetch(
+        new Request(`https://api.agora.test/deck/${presId}/index.html`),
+      );
+      expect(deckRes.status).toBe(200);
+      const deckContent = await deckRes.text();
+      expect(deckContent).toContain('Synced from GitHub');
+      expect(deckContent).toContain('Agora Reveal.js Audience Synchronization Plugin');
+
+      // 5. One-click re-sync existing presentation (bumping revision)
+      // Update the deck in the tarball with a third slide
+      const updatedDeckHtml = `<!doctype html>
+<html>
+  <head><title>GitHub Synchronized Deck v2</title></head>
+  <body>
+    <div class="reveal"><div class="slides">
+      <section data-slide-id="intro" data-title="GitHub Sync Intro"><h1>Synced from GitHub</h1></section>
+      <section data-slide-id="features" data-title="Live Capabilities"><h2>Real-Time Sync</h2></section>
+      <section data-slide-id="conclusion" data-title="Next Steps"><h2>Conclusion &amp; Roadmap</h2></section>
+    </div></div>
+  </body>
+</html>`;
+      fs.writeFileSync(path.join(deckDir, 'index.html'), updatedDeckHtml, 'utf8');
+      execSync(`tar -czf "${tarPath}" -C "${tmpDir}" owner-repo-commit123`);
+      const updatedTarBytes = fs.readFileSync(tarPath);
+
+      globalThis.fetch = async (input, init) => {
+        const urlStr =
+          typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+        if (urlStr.includes('github.com')) {
+          return new Response(updatedTarBytes, {
+            status: 200,
+            headers: { 'Content-Type': 'application/x-gzip' },
+          });
+        }
+        return originalFetch(input, init);
+      };
+
+      const resyncRes = await app.fetch(
+        new Request('https://api.agora.test/api/v1/presentations/github-sync', {
+          method: 'POST',
+          headers: {
+            'x-admin-token': adminSecret,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            presentationId: presId,
+            repoUrl: 'https://github.com/my-org/my-presentation',
+          }),
+        }),
+      );
+
+      expect(resyncRes.status).toBe(200);
+      const resyncData = (await resyncRes.json()) as {
+        presentation: Presentation;
+        slides: SlideMetadata[];
+      };
+
+      expect(resyncData.presentation.id).toBe(presId);
+      expect(resyncData.presentation.revision).toBe('rev-2');
+      expect(resyncData.slides).toHaveLength(3);
+      expect(resyncData.slides[2]?.title).toBe('Next Steps');
+
+      // 6. Error handling when archive lacks index.html
+      fs.unlinkSync(path.join(deckDir, 'index.html'));
+      execSync(`tar -czf "${tarPath}" -C "${tmpDir}" owner-repo-commit123`);
+      const noIndexTarBytes = fs.readFileSync(tarPath);
+
+      globalThis.fetch = async (input, init) => {
+        const urlStr =
+          typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+        if (urlStr.includes('github.com')) {
+          return new Response(noIndexTarBytes, {
+            status: 200,
+            headers: { 'Content-Type': 'application/x-gzip' },
+          });
+        }
+        return originalFetch(input, init);
+      };
+
+      const missingIndexRes = await app.fetch(
+        new Request('https://api.agora.test/api/v1/presentations/github-sync', {
+          method: 'POST',
+          headers: {
+            'x-admin-token': adminSecret,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            repoUrl: 'https://github.com/my-org/no-index-repo',
+          }),
+        }),
+      );
+      expect(missingIndexRes.status).toBe(400);
+      expect(((await missingIndexRes.json()) as { error: string }).error).toContain(
+        'index.html presentation entry point',
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

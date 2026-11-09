@@ -167,6 +167,24 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
         },
       },
     },
+    '/api/v1/presentations/github-sync': {
+      post: {
+        tags: ['Presentations'],
+        operationId: 'syncPresentationGitHub',
+        summary: 'Import or sync Reveal.js presentation repository from GitHub',
+        security: adminSec,
+        requestBody: jsonBody(ref('GitHubSyncInput')),
+        responses: {
+          '200': jsonRes(
+            'Synced existing presentation deck from GitHub',
+            ref('GitHubSyncResponse'),
+          ),
+          '201': jsonRes('Imported new presentation deck from GitHub', ref('GitHubSyncResponse')),
+          '400': errRes('Invalid GitHub repository URL or corrupted archive'),
+          '401': errRes('Unauthorized admin'),
+        },
+      },
+    },
     '/api/v1/presentations/{id}': {
       parameters: [pathParam('id', 'Presentation identifier')],
       get: {
@@ -820,8 +838,41 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
           endingSlideId: { type: 'string' },
           branding: { type: 'object' },
           slides: { type: 'array', items: ref('SlideMetadata') },
+          githubRepoUrl: { type: 'string' },
+          githubBranch: { type: 'string' },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      GitHubSyncInput: {
+        type: 'object',
+        required: ['repoUrl'],
+        properties: {
+          repoUrl: { type: 'string', description: 'GitHub repository URL' },
+          branch: { type: 'string', description: 'Optional Git branch name (defaults to main)' },
+          presentationTitle: {
+            type: 'string',
+            description: 'Optional presentation title override',
+          },
+          rootFolder: {
+            type: 'string',
+            description: 'Optional subfolder containing presentation files',
+          },
+          presentationId: {
+            type: 'string',
+            description: 'Optional existing presentation ID to update',
+          },
+        },
+      },
+      GitHubSyncResponse: {
+        type: 'object',
+        required: ['presentation', 'slides', 'fileCount', 'deckUrl', 'syncedAt'],
+        properties: {
+          presentation: ref('Presentation'),
+          slides: { type: 'array', items: ref('SlideMetadata') },
+          fileCount: { type: 'integer' },
+          deckUrl: { type: 'string' },
+          syncedAt: { type: 'string', format: 'date-time' },
         },
       },
       AssetManifestEntry: {
