@@ -1,6 +1,6 @@
 {
   "project": "agora",
-  "last_updated": "2026-10-19T14:49:49.118Z",
+  "last_updated": "2026-11-09T13:06:00.000Z",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
@@ -84,6 +84,13 @@
           "target": "pnpm dev: create session, navigate slide, join audience",
           "timestamp": "2026-10-19T12:49:00Z",
           "result": "passed"
+        },
+        {
+          "type": "integration_test",
+          "target": "tests/integration/worker-api.test.ts",
+          "timestamp": "2026-11-09T13:06:00Z",
+          "result": "passed",
+          "assertions": 16
         }
       ],
       "notes": "Includes scheduled -> live -> completed lifecycle, Durable Object SQLite persistence (session_state, participants, _do_kv), WebSocket reconnect state restoration, Admin/Presenter QR code & join URL rendering, and OpenAPI 3.1.0 endpoint documentation."

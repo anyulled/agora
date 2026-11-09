@@ -1,25 +1,28 @@
 # Agora Session Handoff
 
 ## Verified Now
-- PR #51 (Issue #20: Presenter View) has successfully passed all 11/11 CI checks and merged into `main`.
-- Reconciled PR #48 with latest `main`: Worker routes, presenter views, and OpenAPI specs merged cleanly.
-- Local duplication detector uses a 3% total threshold and 10% per-file guard; `pnpm run verify` and `./init.sh` passed with 212 tests.
-- Addressed PR #48 CodeRabbit findings: poll summaries respect slide reveal, Durable Object poll tables initialize independently, suggestions reach presenter-authenticated sockets only, suggestion text is escaped, and docs/openapi.json matches AGORA_OPENAPI_SPEC.
-- Tokens stay in page memory and users re-enter them after reload; legacy saved presenter tokens are sanitized.
-- Canonical `./init.sh` and `pnpm run verify` pass with 15/15 test files and all three victory layers.
+- Phase 1 Production Web Shell (All-in-one Worker deployment) successfully implemented and verified.
+- Added Worker routes in `apps/worker/src/index.ts` and `apps/worker/src/web-shells.ts`:
+  - `GET /`: Unified landing & audience join page where attendees can enter a session code or scan a QR code to join an active session, or navigate to `/admin`.
+  - `GET /admin`: Admin presentation management dashboard with presentation creation, listing, live session launcher, and presentation deletion.
+  - `GET /audience/:sessionId`: Mobile audience companion page connecting via WebSocket (`/api/v1/sessions/:id/ws`) with attendee reactions, questions, and polls.
+- Hardened all HTML responses with standard security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`).
+- Clean Architecture verified: `packages/domain` and `packages/application` remain 100% pure.
+- All 15 test files and 214 tests pass; full `./init.sh` and `pnpm run verify` pass with zero failures and three-layer victory detection.
+- Total jscpd duplication is 1.6% (<= 3.0% threshold) and 0 files exceed the 10% per-file guard.
 
 ## Changed
-- Merged `origin/main` into `fix/resolve-code-scanning-findings`.
-- Resolved merge conflicts in `agent-progress.md` and `session-handoff.md`.
-- Integrated presenter/projector routes from PR #51 with poll presentation features from PR #48.
+- Created `apps/worker/src/web-shells.ts` with `renderLandingPageShell`, `renderAdminPageShell`, and `renderAudiencePageShell`.
+- Updated `apps/worker/src/index.ts` to export web shells, route `GET /`, `GET /admin`, and `GET /audience/:sessionId`, and include security headers in `htmlResponse`.
+- Added integration test suite in `tests/integration/worker-api.test.ts` verifying HTML content, HTTP 200/404 statuses, and security headers.
+- Updated `feature_list.json` evidence for `SPEC-002`.
+- Appended `agent-progress.md` with Session 037 log.
 
 ## Broken or Unverified
-- PR #48 requires push of the reconciled merge commit to trigger final CI run and auto-merge.
+- None. All checks passing.
 
 ## Next Best Step
-1. Run `./init.sh` to guarantee all tests and harness linters pass.
-2. Commit merge resolution and push to `origin/fix/resolve-code-scanning-findings`.
-3. Monitor PR #48 auto-merge into `main`.
+- Proceed to Phase 2 of the refinement plan (production asset pipeline & static asset delivery optimizations).
 
 ## Reproducer and Verification
 ```bash

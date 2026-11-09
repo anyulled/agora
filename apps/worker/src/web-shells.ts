@@ -1,0 +1,1240 @@
+function serializeInlineJson(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+}
+
+/**
+ * Route: GET /
+ * Unified landing & audience join page where attendees can enter a session code,
+ * scan a QR code, or navigate to /admin.
+ */
+export function renderLandingPageShell(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agora — Interactive Presentations</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --color-bg: #090d16;
+        --color-surface: #131b2e;
+        --color-surface-hover: #1b2640;
+        --color-border: #23314d;
+        --color-text: #f8fafc;
+        --color-muted: #94a3b8;
+        --color-primary: #2563eb;
+        --color-primary-hover: #1d4ed8;
+        --color-accent: #8b5cf6;
+        --color-danger: #ef4444;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(circle at top, #162239 0%, #090d16 65%);
+        color: var(--color-text);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 1.5rem 1rem;
+      }
+      .landing-container {
+        width: 100%;
+        max-width: 520px;
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+      }
+      header {
+        text-align: center;
+      }
+      .brand-title {
+        font-size: clamp(2rem, 5vw, 2.75rem);
+        margin: 0;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      .brand-subtitle {
+        color: var(--color-muted);
+        margin: 0.5rem 0 0;
+        font-size: 1.05rem;
+      }
+      .card {
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: 16px;
+        padding: 1.75rem;
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+      }
+      h2 {
+        margin: 0 0 1rem;
+        font-size: 1.25rem;
+      }
+      label {
+        display: block;
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: var(--color-text);
+        margin-bottom: 0.4rem;
+      }
+      input[type="text"] {
+        width: 100%;
+        min-height: 44px;
+        padding: 0.75rem 1rem;
+        background: #090d16;
+        border: 1px solid var(--color-border);
+        border-radius: 10px;
+        color: var(--color-text);
+        font-size: 1rem;
+        margin-bottom: 1rem;
+      }
+      input[type="text"]:focus-visible,
+      button:focus-visible,
+      a:focus-visible {
+        outline: 2px solid #60a5fa;
+        outline-offset: 2px;
+      }
+      button, .btn-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 44px;
+        padding: 0.75rem 1.25rem;
+        border-radius: 10px;
+        font-size: 1rem;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        border: 1px solid transparent;
+        transition: background 0.15s ease-in-out;
+      }
+      .btn-primary {
+        background: var(--color-primary);
+        color: #ffffff;
+      }
+      .btn-primary:hover {
+        background: var(--color-primary-hover);
+      }
+      .btn-outline {
+        background: transparent;
+        border-color: var(--color-border);
+        color: var(--color-text);
+      }
+      .btn-outline:hover {
+        background: var(--color-surface-hover);
+      }
+      .hint-box {
+        margin-top: 1rem;
+        padding: 0.85rem 1rem;
+        background: rgba(15, 23, 42, 0.6);
+        border-radius: 10px;
+        border: 1px solid rgba(35, 49, 77, 0.6);
+        color: var(--color-muted);
+        font-size: 0.875rem;
+        line-height: 1.4;
+      }
+      .error-banner {
+        margin-top: 0.75rem;
+        padding: 0.75rem;
+        border-radius: 8px;
+        background: rgba(239, 68, 68, 0.2);
+        border: 1px solid rgba(239, 68, 68, 0.4);
+        color: #fca5a5;
+        font-size: 0.875rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="landing-container">
+      <header>
+        <h1 class="brand-title">Agora</h1>
+        <p class="brand-subtitle">Interactive Conference Presentation Platform</p>
+      </header>
+
+      <section class="card" aria-labelledby="join-heading">
+        <h2 id="join-heading">Join a Live Session</h2>
+        <form id="join-form">
+          <label for="session-code-input">Session Code or Join Link</label>
+          <input
+            id="session-code-input"
+            type="text"
+            name="sessionCode"
+            placeholder="e.g. sess-1234 or paste audience link"
+            required
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="btn-primary" id="btn-join-session">Join Session</button>
+        </form>
+        <div id="join-error" class="error-banner" role="alert" aria-live="polite" hidden></div>
+        <div class="hint-box">
+          Scan the QR code displayed on the main presentation projector with your device camera to join instantly.
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="admin-portal-heading">
+        <h2 id="admin-portal-heading">Presenter &amp; Admin Portal</h2>
+        <p style="color: var(--color-muted); font-size: 0.95rem; margin: 0 0 1rem; line-height: 1.4;">
+          Create decks, manage slide metadata, and launch live conference sessions.
+        </p>
+        <a href="/admin" class="btn-link btn-outline">Open Admin Dashboard &rarr;</a>
+      </section>
+    </main>
+
+    <script>
+      const form = document.getElementById('join-form');
+      const input = document.getElementById('session-code-input');
+      const errorDiv = document.getElementById('join-error');
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        errorDiv.hidden = true;
+        let value = (input.value || '').trim();
+        if (!value) {
+          errorDiv.textContent = 'Please enter a valid session code.';
+          errorDiv.hidden = false;
+          return;
+        }
+
+        // Normalize if full URL or audience path was entered
+        try {
+          if (value.startsWith('http://') || value.startsWith('https://')) {
+            const url = new URL(value);
+            const segments = url.pathname.split('/').filter(Boolean);
+            const audienceIdx = segments.indexOf('audience');
+            if (audienceIdx !== -1 && segments[audienceIdx + 1]) {
+              value = segments[audienceIdx + 1];
+            } else if (segments.length > 0) {
+              value = segments[segments.length - 1];
+            }
+          }
+        } catch {
+          // ignore parsing error
+        }
+
+        value = value.replace(/^\\/?audience\\//, '').replace(/^\\/+/, '').replace(/\\/+$/, '');
+        if (!value) {
+          errorDiv.textContent = 'Please enter a valid session code.';
+          errorDiv.hidden = false;
+          return;
+        }
+
+        window.location.href = '/audience/' + encodeURIComponent(value);
+      });
+    </script>
+  </body>
+</html>`;
+}
+
+/**
+ * Route: GET /admin
+ * Admin presentation management dashboard (creation, listing, live session launcher, and deletion).
+ */
+export function renderAdminPageShell(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agora Admin — Presentation Management</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --color-bg: #090d16;
+        --color-surface: #131b2e;
+        --color-surface-strong: #19233c;
+        --color-border: #23314d;
+        --color-text: #f8fafc;
+        --color-muted: #94a3b8;
+        --color-primary: #2563eb;
+        --color-primary-hover: #1d4ed8;
+        --color-danger: #ef4444;
+        --color-danger-hover: #dc2626;
+        --color-success: #10b981;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background-color: var(--color-bg);
+        color: var(--color-text);
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        background: var(--color-surface);
+        border-bottom: 1px solid var(--color-border);
+        padding: 1rem 1.5rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+      }
+      .header-title {
+        font-size: 1.25rem;
+        font-weight: 700;
+        margin: 0;
+      }
+      .nav-link {
+        color: #93c5fd;
+        text-decoration: none;
+        font-size: 0.95rem;
+      }
+      .nav-link:hover { text-decoration: underline; }
+      main {
+        max-width: 900px;
+        width: 100%;
+        margin: 1.5rem auto;
+        padding: 0 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+      }
+      .card {
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: 14px;
+        padding: 1.5rem;
+      }
+      h2 {
+        margin: 0 0 1rem;
+        font-size: 1.15rem;
+      }
+      label {
+        display: block;
+        font-size: 0.9rem;
+        font-weight: 600;
+        margin-bottom: 0.35rem;
+        color: var(--color-text);
+      }
+      input[type="text"],
+      input[type="password"],
+      textarea {
+        width: 100%;
+        min-height: 44px;
+        padding: 0.7rem 0.9rem;
+        background: #090d16;
+        border: 1px solid var(--color-border);
+        border-radius: 8px;
+        color: var(--color-text);
+        font: inherit;
+        font-size: 0.95rem;
+        margin-bottom: 0.9rem;
+      }
+      textarea {
+        min-height: 90px;
+        resize: vertical;
+      }
+      input:focus-visible,
+      textarea:focus-visible,
+      button:focus-visible,
+      a:focus-visible {
+        outline: 2px solid #60a5fa;
+        outline-offset: 2px;
+      }
+      button {
+        min-height: 44px;
+        padding: 0.65rem 1.2rem;
+        border-radius: 8px;
+        font: inherit;
+        font-weight: 600;
+        font-size: 0.95rem;
+        cursor: pointer;
+        border: 1px solid transparent;
+        transition: background 0.15s ease-in-out;
+      }
+      .btn-primary { background: var(--color-primary); color: #fff; }
+      .btn-primary:hover { background: var(--color-primary-hover); }
+      .btn-danger { background: var(--color-danger); color: #fff; }
+      .btn-danger:hover { background: var(--color-danger-hover); }
+      .btn-outline { background: transparent; border-color: var(--color-border); color: var(--color-text); }
+      .btn-outline:hover { background: var(--color-surface-strong); }
+      .pres-card {
+        background: var(--color-surface-strong);
+        border: 1px solid var(--color-border);
+        border-radius: 10px;
+        padding: 1.25rem;
+        margin-bottom: 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+      }
+      .pres-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .pres-title {
+        font-size: 1.15rem;
+        font-weight: 700;
+        margin: 0;
+      }
+      .pres-meta {
+        color: var(--color-muted);
+        font-size: 0.85rem;
+      }
+      .pres-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.25rem;
+      }
+      .session-launched-card {
+        background: #0d2818;
+        border: 1px solid #1e5e3a;
+        border-radius: 12px;
+        padding: 1.25rem;
+        margin-bottom: 1.5rem;
+      }
+      .session-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.75rem;
+      }
+      .session-links a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0.5rem 1rem;
+        border-radius: 8px;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        color: #93c5fd;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      .session-links a:hover {
+        background: var(--color-surface-strong);
+      }
+      .token-notice {
+        font-size: 0.85rem;
+        color: #fde047;
+        margin-top: 0.4rem;
+      }
+      .status-banner {
+        padding: 0.75rem 1rem;
+        border-radius: 8px;
+        margin-bottom: 1rem;
+        font-size: 0.9rem;
+      }
+      .status-error {
+        background: rgba(239, 68, 68, 0.2);
+        border: 1px solid rgba(239, 68, 68, 0.4);
+        color: #fca5a5;
+      }
+      .status-success {
+        background: rgba(16, 185, 129, 0.2);
+        border: 1px solid rgba(16, 185, 129, 0.4);
+        color: #6ee7b7;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1 class="header-title">Agora Admin Console</h1>
+      <a href="/" class="nav-link">&larr; Attendee Portal</a>
+    </header>
+
+    <main>
+      <div id="status-container" role="status" aria-live="polite"></div>
+
+      <div id="session-launched-container" class="session-launched-card" aria-live="polite" hidden></div>
+
+      <section class="card" aria-labelledby="token-heading">
+        <h2 id="token-heading">Admin Authentication</h2>
+        <p style="color: var(--color-muted); font-size: 0.9rem; margin-top: 0;">
+          Tokens are kept in memory only and never stored in browser storage.
+        </p>
+        <div style="display: flex; gap: 0.5rem; align-items: flex-end; flex-wrap: wrap;">
+          <div style="flex: 1; min-width: 240px;">
+            <label for="admin-token">Admin Bearer Token</label>
+            <input id="admin-token" type="password" placeholder="Enter admin token..." autocomplete="off" style="margin-bottom: 0;" />
+          </div>
+          <button id="btn-save-token" type="button" class="btn-outline">Apply Token</button>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="create-pres-heading">
+        <h2 id="create-pres-heading">Create Presentation</h2>
+        <form id="create-pres-form">
+          <label for="pres-title">Title *</label>
+          <input id="pres-title" type="text" placeholder="e.g. Modern Web Architecture" required />
+
+          <label for="pres-desc">Description</label>
+          <input id="pres-desc" type="text" placeholder="Optional deck description" />
+
+          <label for="pres-slides">Slide Titles (one per line) *</label>
+          <textarea id="pres-slides" placeholder="Welcome & Intro&#10;System Topology&#10;Benchmark Results&#10;Q&amp;A Session"></textarea>
+
+          <button type="submit" class="btn-primary" id="btn-create-presentation">Create Presentation</button>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="presentations-heading">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+          <h2 id="presentations-heading" style="margin: 0;">Presentations</h2>
+          <button id="btn-refresh-pres" type="button" class="btn-outline" style="min-height: 38px; padding: 0.4rem 0.8rem;">Refresh</button>
+        </div>
+        <div id="presentations-list" aria-live="polite">
+          <p style="color: var(--color-muted);">Loading presentations...</p>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      let adminToken = '';
+      const tokenInput = document.getElementById('admin-token');
+      const saveTokenBtn = document.getElementById('btn-save-token');
+      const statusDiv = document.getElementById('status-container');
+      const sessionBanner = document.getElementById('session-launched-container');
+      const presList = document.getElementById('presentations-list');
+      const createForm = document.getElementById('create-pres-form');
+
+      function setStatus(msg, isError = false) {
+        statusDiv.innerHTML = '<div class="status-banner ' + (isError ? 'status-error' : 'status-success') + '">' + msg + '</div>';
+        if (!isError) {
+          setTimeout(() => { statusDiv.innerHTML = ''; }, 4000);
+        }
+      }
+
+      saveTokenBtn.addEventListener('click', () => {
+        adminToken = (tokenInput.value || '').trim();
+        setStatus(adminToken ? 'Admin token applied to session memory.' : 'Token cleared.');
+        loadPresentations();
+      });
+
+      async function api(path, options = {}) {
+        const headers = { 'Content-Type': 'application/json', ...options.headers };
+        if (adminToken) {
+          headers['x-admin-token'] = adminToken;
+        }
+        const res = await fetch('/api/v1' + path, { ...options, headers });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || ('Request failed (' + res.status + ')'));
+        }
+        return data;
+      }
+
+      async function loadPresentations() {
+        try {
+          const list = await api('/presentations');
+          if (!list || list.length === 0) {
+            presList.innerHTML = '<p style="color: var(--color-muted);">No presentations found. Create one above.</p>';
+            return;
+          }
+
+          presList.innerHTML = list.map((p) => {
+            const slideCount = p.slides ? p.slides.length : 0;
+            return '<div class="pres-card" data-id="' + p.id + '">' +
+              '<div class="pres-header">' +
+                '<h3 class="pres-title">' + (p.title || 'Untitled') + '</h3>' +
+                '<span class="pres-meta">' + slideCount + ' slide' + (slideCount === 1 ? '' : 's') + ' &bull; rev ' + (p.revision || '1') + '</span>' +
+              '</div>' +
+              (p.description ? '<p style="margin: 0; color: var(--color-muted); font-size: 0.9rem;">' + p.description + '</p>' : '') +
+              '<div class="pres-actions">' +
+                '<button type="button" class="btn-primary btn-launch" data-id="' + p.id + '">Start Live Session</button>' +
+                '<button type="button" class="btn-danger btn-delete" data-id="' + p.id + '" data-title="' + (p.title || 'Untitled').replace(/"/g, '&quot;') + '">Delete</button>' +
+              '</div>' +
+            '</div>';
+          }).join('');
+
+          attachPresActions();
+        } catch (err) {
+          presList.innerHTML = '<p style="color: #fca5a5;">Failed to load: ' + err.message + '</p>';
+        }
+      }
+
+      function attachPresActions() {
+        document.querySelectorAll('.btn-launch').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const id = btn.getAttribute('data-id');
+            try {
+              const session = await api('/presentations/' + encodeURIComponent(id) + '/sessions', {
+                method: 'POST',
+                body: JSON.stringify({ status: 'live' }),
+              });
+              displayLaunchedSession(session);
+              setStatus('Live session started!');
+            } catch (err) {
+              setStatus('Error starting session: ' + err.message, true);
+            }
+          });
+        });
+
+        document.querySelectorAll('.btn-delete').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const id = btn.getAttribute('data-id');
+            const title = btn.getAttribute('data-title');
+            if (!confirm('Are you sure you want to delete "' + title + '"? This action cannot be undone.')) {
+              return;
+            }
+            try {
+              await api('/presentations/' + encodeURIComponent(id), {
+                method: 'DELETE',
+                headers: { 'x-confirm-destroy': 'true' },
+              });
+              setStatus('Presentation deleted.');
+              loadPresentations();
+            } catch (err) {
+              setStatus('Error deleting presentation: ' + err.message, true);
+            }
+          });
+        });
+      }
+
+      function displayLaunchedSession(session) {
+        const presenterUrl = '/presenter/' + encodeURIComponent(session.id) + '?token=' + encodeURIComponent(session.presenterToken);
+        const audienceUrl = '/audience/' + encodeURIComponent(session.id);
+        const projectorUrl = '/projector/' + encodeURIComponent(session.id);
+
+        sessionBanner.hidden = false;
+        sessionBanner.innerHTML = '<h3>Live Session Active</h3>' +
+          '<p style="margin: 0.25rem 0;">Session ID: <code>' + session.id + '</code></p>' +
+          '<div style="margin: 0.5rem 0;">' +
+            '<label for="display-token" style="font-size: 0.85rem;">Presenter Token (Copy now &mdash; not persisted)</label>' +
+            '<input id="display-token" type="text" readonly value="' + session.presenterToken + '" style="margin-bottom: 0.25rem;" />' +
+          '</div>' +
+          '<div class="session-links">' +
+            '<a href="' + presenterUrl + '" target="_blank" rel="noopener">Open Presenter Console &rarr;</a>' +
+            '<a href="' + audienceUrl + '" target="_blank" rel="noopener">Open Audience Companion &rarr;</a>' +
+            '<a href="' + projectorUrl + '" target="_blank" rel="noopener">Open Projector View &rarr;</a>' +
+          '</div>';
+      }
+
+      createForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const title = document.getElementById('pres-title').value.trim();
+        const description = document.getElementById('pres-desc').value.trim();
+        const slidesText = document.getElementById('pres-slides').value.trim();
+
+        const titles = slidesText
+          .split('\\n')
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+        const slides = titles.map((name, idx) => ({
+          id: 'slide-' + (idx + 1),
+          title: name,
+          horizontalIndex: idx,
+          verticalIndex: 0,
+          order: idx,
+        }));
+
+        try {
+          await api('/presentations', {
+            method: 'POST',
+            body: JSON.stringify({
+              title,
+              description: description || undefined,
+              slides: slides.length > 0 ? slides : undefined,
+              endingSlideId: slides.length > 0 ? slides[slides.length - 1].id : undefined,
+            }),
+          });
+          setStatus('Presentation created successfully!');
+          createForm.reset();
+          loadPresentations();
+        } catch (err) {
+          setStatus('Failed to create: ' + err.message, true);
+        }
+      });
+
+      document.getElementById('btn-refresh-pres').addEventListener('click', loadPresentations);
+      loadPresentations();
+    </script>
+  </body>
+</html>`;
+}
+
+/**
+ * Route: GET /audience/:sessionId
+ * Mobile audience companion page (connecting to WebSocket /api/v1/sessions/:id/ws
+ * with attendee reactions, questions, and polls).
+ */
+export function renderAudiencePageShell(sessionId: string): string {
+  const safeSessionId = serializeInlineJson(sessionId);
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agora Audience Companion</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --color-bg: #090d16;
+        --color-surface: #131b2e;
+        --color-surface-hover: #1b2640;
+        --color-border: #23314d;
+        --color-text: #f8fafc;
+        --color-muted: #94a3b8;
+        --color-primary: #2563eb;
+        --color-primary-hover: #1d4ed8;
+        --color-danger: #ef4444;
+        --color-success: #10b981;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background-color: var(--color-bg);
+        color: var(--color-text);
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        background: var(--color-surface);
+        border-bottom: 1px solid var(--color-border);
+        padding: 0.75rem 1rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        backdrop-filter: blur(8px);
+      }
+      .brand {
+        font-size: 1.1rem;
+        font-weight: 700;
+        margin: 0;
+      }
+      .status-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-size: 0.85rem;
+        color: var(--color-muted);
+      }
+      .status-pill {
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        background: var(--color-danger);
+      }
+      .status-pill[data-connected="true"] {
+        background: var(--color-success);
+      }
+      main {
+        max-width: 600px;
+        width: 100%;
+        margin: 0 auto;
+        padding: 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.25rem;
+        flex: 1;
+      }
+      .card {
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: 14px;
+        padding: 1.25rem;
+      }
+      h2 {
+        margin: 0 0 0.75rem;
+        font-size: 1.1rem;
+      }
+      label {
+        display: block;
+        font-size: 0.9rem;
+        font-weight: 600;
+        margin-bottom: 0.35rem;
+      }
+      input[type="text"],
+      textarea {
+        width: 100%;
+        min-height: 44px;
+        padding: 0.7rem 0.9rem;
+        background: #090d16;
+        border: 1px solid var(--color-border);
+        border-radius: 8px;
+        color: var(--color-text);
+        font: inherit;
+        font-size: 1rem;
+        margin-bottom: 0.75rem;
+      }
+      textarea {
+        min-height: 80px;
+        resize: vertical;
+      }
+      input:focus-visible,
+      textarea:focus-visible,
+      button:focus-visible {
+        outline: 2px solid #60a5fa;
+        outline-offset: 2px;
+      }
+      button {
+        min-height: 44px;
+        padding: 0.65rem 1.2rem;
+        border-radius: 8px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid transparent;
+        transition: transform 0.1s ease;
+      }
+      button:active {
+        transform: scale(0.98);
+      }
+      .btn-primary {
+        background: var(--color-primary);
+        color: #ffffff;
+      }
+      .btn-primary:hover {
+        background: var(--color-primary-hover);
+      }
+      .btn-outline {
+        background: transparent;
+        border-color: var(--color-border);
+        color: var(--color-text);
+      }
+      .slide-display {
+        text-align: center;
+        padding: 1.5rem 1rem;
+        background: radial-gradient(circle at top, #1c2742 0%, #131b2e 80%);
+        border: 1px solid var(--color-border);
+        border-radius: 12px;
+      }
+      .slide-title {
+        font-size: 1.5rem;
+        font-weight: 700;
+        margin: 0 0 0.5rem;
+        line-height: 1.2;
+      }
+      .slide-meta {
+        font-size: 0.85rem;
+        color: var(--color-muted);
+        margin: 0;
+      }
+      .reactions-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 0.6rem;
+      }
+      .reaction-btn {
+        min-height: 52px;
+        font-size: 1.6rem;
+        background: var(--color-surface-hover);
+        border: 1px solid var(--color-border);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+      }
+      .reaction-label {
+        font-size: 0.7rem;
+        color: var(--color-muted);
+        margin-top: 0.2rem;
+      }
+      .qa-footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .char-counter {
+        font-size: 0.8rem;
+        color: var(--color-muted);
+      }
+      .question-item {
+        background: rgba(9, 13, 22, 0.7);
+        border: 1px solid var(--color-border);
+        border-radius: 10px;
+        padding: 0.85rem 1rem;
+        margin-top: 0.6rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      .question-text {
+        font-size: 0.95rem;
+        margin: 0 0 0.25rem;
+        line-height: 1.35;
+      }
+      .question-author {
+        font-size: 0.75rem;
+        color: var(--color-muted);
+      }
+      .upvote-btn {
+        min-height: 44px;
+        min-width: 48px;
+        padding: 0.4rem 0.6rem;
+        background: rgba(35, 49, 77, 0.5);
+        border: 1px solid var(--color-border);
+        color: var(--color-text);
+        border-radius: 8px;
+        font-size: 0.85rem;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+      .poll-choice-btn {
+        width: 100%;
+        min-height: 44px;
+        padding: 0.75rem 1rem;
+        margin-top: 0.5rem;
+        text-align: left;
+        background: var(--color-surface-hover);
+        border: 1px solid var(--color-border);
+        color: var(--color-text);
+        border-radius: 8px;
+      }
+      .poll-choice-btn:hover {
+        border-color: #60a5fa;
+      }
+      .poll-bar {
+        background: #23314d;
+        height: 8px;
+        border-radius: 999px;
+        overflow: hidden;
+        margin-top: 0.35rem;
+      }
+      .poll-bar-fill {
+        background: #3b82f6;
+        height: 100%;
+      }
+      .alert {
+        padding: 0.75rem;
+        border-radius: 8px;
+        font-size: 0.875rem;
+      }
+      .alert-error {
+        background: rgba(239, 68, 68, 0.2);
+        border: 1px solid rgba(239, 68, 68, 0.4);
+        color: #fca5a5;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1 class="brand">Agora Audience</h1>
+      <div class="status-badge">
+        <span id="status-pill" class="status-pill" data-connected="false"></span>
+        <span id="status-text">Connecting</span>
+      </div>
+    </header>
+
+    <main>
+      <div id="join-card" class="card" aria-labelledby="join-sec-heading">
+        <h2 id="join-sec-heading">Join Live Session</h2>
+        <form id="attendee-join-form">
+          <label for="attendee-name">Display Name (optional)</label>
+          <input id="attendee-name" type="text" placeholder="e.g. Robin" maxlength="50" autocomplete="name" />
+          <button type="submit" class="btn-primary" id="btn-submit-join">Join Presentation</button>
+        </form>
+      </div>
+
+      <div id="interactive-card" class="card" style="display: none;">
+        <div class="slide-display">
+          <h2 id="current-slide-title" class="slide-title">Waiting for presenter...</h2>
+          <p id="current-slide-meta" class="slide-meta">Slide - / -</p>
+        </div>
+
+        <section aria-labelledby="reactions-heading" style="margin-top: 1.25rem;">
+          <h2 id="reactions-heading" style="font-size: 1rem;">Send Reaction</h2>
+          <div class="reactions-grid">
+            <button type="button" class="reaction-btn" data-reaction="👍" aria-label="Thumbs Up">
+              👍<span class="reaction-label">Like</span>
+            </button>
+            <button type="button" class="reaction-btn" data-reaction="🤔" aria-label="Thinking">
+              🤔<span class="reaction-label">Hmm</span>
+            </button>
+            <button type="button" class="reaction-btn" data-reaction="❤️" aria-label="Love">
+              ❤️<span class="reaction-label">Clap</span>
+            </button>
+            <button type="button" class="reaction-btn" data-reaction="😴" aria-label="Tired">
+              😴<span class="reaction-label">Lost</span>
+            </button>
+          </div>
+        </section>
+
+        <section id="polls-section" aria-labelledby="polls-heading" style="margin-top: 1.5rem;">
+          <h2 id="polls-heading" style="font-size: 1rem;">Active Polls</h2>
+          <div id="polls-container" aria-live="polite">
+            <p style="color: var(--color-muted); font-size: 0.9rem;">No open polls on this slide.</p>
+          </div>
+        </section>
+
+        <section aria-labelledby="qa-heading" style="margin-top: 1.5rem;">
+          <h2 id="qa-heading" style="font-size: 1rem;">Ask a Question</h2>
+          <form id="qa-form">
+            <label for="qa-content" class="sr-only" style="position: absolute; width: 1px; height: 1px; overflow: hidden;">Your question</label>
+            <textarea id="qa-content" maxlength="280" placeholder="Type a question for the presenter..."></textarea>
+            <div class="qa-footer">
+              <span id="qa-counter" class="char-counter">0 / 280</span>
+              <button type="submit" class="btn-primary" id="btn-submit-qa">Ask</button>
+            </div>
+          </form>
+          <div id="questions-list" aria-live="polite" style="margin-top: 1rem;"></div>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      const sessionId = ${safeSessionId};
+      let participantToken = '';
+      let currentSlideId = '';
+      let ws = null;
+      let retryCount = 0;
+      let pollTimer = null;
+
+      const statusPill = document.getElementById('status-pill');
+      const statusText = document.getElementById('status-text');
+      const joinCard = document.getElementById('join-card');
+      const interactiveCard = document.getElementById('interactive-card');
+      const slideTitle = document.getElementById('current-slide-title');
+      const slideMeta = document.getElementById('current-slide-meta');
+      const pollsContainer = document.getElementById('polls-container');
+      const questionsList = document.getElementById('questions-list');
+      const qaInput = document.getElementById('qa-content');
+      const qaCounter = document.getElementById('qa-counter');
+
+      try {
+        const stored = sessionStorage.getItem('agora-participant-token-' + sessionId);
+        if (stored) participantToken = stored;
+      } catch {}
+
+      function updateConnectionStatus(connected) {
+        statusPill.dataset.connected = connected ? 'true' : 'false';
+        statusText.textContent = connected ? 'Live' : 'Reconnecting';
+      }
+
+      async function api(path, options = {}) {
+        const headers = { 'Content-Type': 'application/json', ...options.headers };
+        if (participantToken) headers['x-participant-token'] = participantToken;
+        const res = await fetch('/api/v1' + path, { ...options, headers });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        return data;
+      }
+
+      async function refreshState() {
+        try {
+          const data = await api('/sessions/' + encodeURIComponent(sessionId));
+          if (!data || !data.session) return;
+
+          currentSlideId = data.session.currentSlideId;
+          const slides = data.slides || [];
+          const idx = slides.findIndex((s) => s.id === currentSlideId);
+          const currentSlide = slides[idx];
+
+          if (currentSlide) {
+            slideTitle.textContent = currentSlide.title || 'Slide';
+            slideMeta.textContent = 'Slide ' + (idx + 1) + ' of ' + slides.length;
+          } else {
+            slideTitle.textContent = data.session.status === 'completed' ? 'Presentation Ended' : 'Waiting for presenter...';
+            slideMeta.textContent = data.session.status;
+          }
+
+          renderPolls(data.activePolls || []);
+          renderQuestions(data.questions || []);
+        } catch {
+          // ignore transient background fetch errors
+        }
+      }
+
+      function renderPolls(polls) {
+        const slidePolls = polls.filter((p) => p.slideId === currentSlideId);
+        if (slidePolls.length === 0) {
+          pollsContainer.innerHTML = '<p style="color: var(--color-muted); font-size: 0.9rem;">No active polls on this slide.</p>';
+          return;
+        }
+
+        pollsContainer.innerHTML = slidePolls.map((poll) => {
+          const total = poll.totalResponses || 0;
+          const isClosed = poll.status === 'closed';
+          const isRevealed = poll.resultsRevealed;
+
+          let html = '<div style="margin-bottom: 1rem; padding: 0.75rem; background: rgba(9,13,22,0.7); border-radius: 8px;">' +
+            '<p style="font-weight: 600; margin: 0 0 0.5rem;">' + poll.question + (isClosed ? ' (Closed)' : '') + '</p>';
+
+          (poll.options || []).forEach((opt) => {
+            const count = (poll.countsByOptionId && poll.countsByOptionId[opt.id]) || 0;
+            const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+            if (isRevealed || isClosed) {
+              html += '<div style="margin-top: 0.5rem; font-size: 0.85rem;">' +
+                '<div style="display: flex; justify-content: space-between;">' +
+                  '<span>' + opt.label + '</span><span>' + count + ' (' + pct + '%)</span>' +
+                '</div>' +
+                '<div class="poll-bar"><div class="poll-bar-fill" style="width: ' + pct + '%;"></div></div>' +
+              '</div>';
+            } else {
+              html += '<button type="button" class="poll-choice-btn" data-poll-id="' + poll.pollId + '" data-option-id="' + opt.id + '">' +
+                opt.label +
+              '</button>';
+            }
+          });
+
+          html += '</div>';
+          return html;
+        }).join('');
+
+        pollsContainer.querySelectorAll('.poll-choice-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const pollId = btn.getAttribute('data-poll-id');
+            const optionId = btn.getAttribute('data-option-id');
+            try {
+              await api('/sessions/' + encodeURIComponent(sessionId) + '/polls/' + encodeURIComponent(pollId) + '/vote', {
+                method: 'POST',
+                body: JSON.stringify({ selectedOptionId: optionId }),
+              });
+              btn.textContent += ' ✓';
+              btn.disabled = true;
+            } catch (err) {
+              alert(err.message);
+            }
+          });
+        });
+      }
+
+      function renderQuestions(questions) {
+        const slideQuestions = questions.filter((q) => q.slideId === currentSlideId);
+        if (slideQuestions.length === 0) {
+          questionsList.innerHTML = '<p style="color: var(--color-muted); font-size: 0.85rem;">No questions asked yet for this slide.</p>';
+          return;
+        }
+
+        questionsList.innerHTML = slideQuestions.map((q) => {
+          return '<div class="question-item">' +
+            '<div>' +
+              '<p class="question-text">' + q.content + '</p>' +
+              '<span class="question-author">' + (q.authorName || 'Anonymous') + '</span>' +
+            '</div>' +
+            '<button type="button" class="upvote-btn" data-qid="' + q.id + '">' +
+              '&and; <span>' + (q.upvotes || 0) + '</span>' +
+            '</button>' +
+          '</div>';
+        }).join('');
+
+        questionsList.querySelectorAll('.upvote-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const qid = btn.getAttribute('data-qid');
+            try {
+              await api('/sessions/' + encodeURIComponent(sessionId) + '/questions/' + encodeURIComponent(qid) + '/upvote', {
+                method: 'POST',
+              });
+              refreshState();
+            } catch (err) {
+              alert(err.message);
+            }
+          });
+        });
+      }
+
+      function connectWs() {
+        if (!participantToken) return;
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const url = proto + '//' + window.location.host + '/api/v1/sessions/' + encodeURIComponent(sessionId) + '/ws?token=' + encodeURIComponent(participantToken);
+
+        ws = new WebSocket(url);
+        ws.addEventListener('open', () => {
+          retryCount = 0;
+          updateConnectionStatus(true);
+        });
+        ws.addEventListener('message', () => {
+          refreshState();
+        });
+        ws.addEventListener('close', () => {
+          updateConnectionStatus(false);
+          const delay = Math.min(1000 * Math.pow(2, retryCount), 10000);
+          retryCount += 1;
+          setTimeout(connectWs, delay);
+        });
+      }
+
+      // Handle Reactions
+      document.querySelectorAll('.reaction-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (!currentSlideId) return;
+          const reaction = btn.getAttribute('data-reaction');
+          try {
+            await api('/sessions/' + encodeURIComponent(sessionId) + '/reactions', {
+              method: 'POST',
+              body: JSON.stringify({ slideId: currentSlideId, reaction }),
+            });
+            btn.style.transform = 'scale(1.25)';
+            setTimeout(() => { btn.style.transform = 'scale(1)'; }, 150);
+          } catch (err) {
+            // drop if rate-limited
+          }
+        });
+      });
+
+      // Handle Questions
+      qaInput.addEventListener('input', () => {
+        qaCounter.textContent = qaInput.value.length + ' / 280';
+      });
+
+      document.getElementById('qa-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const content = qaInput.value.trim();
+        if (!content || !currentSlideId) return;
+
+        try {
+          await api('/sessions/' + encodeURIComponent(sessionId) + '/questions', {
+            method: 'POST',
+            body: JSON.stringify({ slideId: currentSlideId, content }),
+          });
+          qaInput.value = '';
+          qaCounter.textContent = '0 / 280';
+          refreshState();
+        } catch (err) {
+          alert(err.message);
+        }
+      });
+
+      // Handle Join
+      document.getElementById('attendee-join-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const displayName = document.getElementById('attendee-name').value.trim();
+        try {
+          const participant = await api('/sessions/' + encodeURIComponent(sessionId) + '/join', {
+            method: 'POST',
+            body: JSON.stringify({ displayName: displayName || undefined }),
+          });
+          participantToken = participant.token;
+          try {
+            sessionStorage.setItem('agora-participant-token-' + sessionId, participantToken);
+          } catch {}
+          setupActiveView();
+        } catch (err) {
+          alert('Failed to join: ' + err.message);
+        }
+      });
+
+      function setupActiveView() {
+        joinCard.style.display = 'none';
+        interactiveCard.style.display = 'block';
+        connectWs();
+        refreshState();
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(refreshState, 3500);
+      }
+
+      if (participantToken) {
+        setupActiveView();
+      }
+    </script>
+  </body>
+</html>`;
+}
