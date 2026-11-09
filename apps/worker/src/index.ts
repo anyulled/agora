@@ -30,6 +30,8 @@ import {
   createAudienceQuestion,
   evaluateAdaptiveNavigationRules,
   isSlideRevealed,
+  parseRevealDeckHtml,
+  sha256Hex,
   sortQuestions,
   startScheduledSession,
   updateQuestionStatus,
@@ -47,14 +49,18 @@ import type {
 } from './cloudflare-emulator';
 import { AGORA_OPENAPI_SPEC, renderOpenApiDocsHtml } from './openapi';
 import {
+  injectAgoraRevealPlugin,
   renderAdminPageShell,
+  renderAgoraRevealPluginJs,
   renderAudiencePageShell,
   renderLandingPageShell,
 } from './web-shells';
+import { getMimeType, isZipBuffer, unzipArchive, type ZipEntry } from './zip-parser';
 
 export * from './cloudflare-emulator';
 export * from './openapi';
 export * from './web-shells';
+export * from './zip-parser';
 
 export interface WorkerEnv {
   ADMIN_TOKEN?: string;
@@ -2121,6 +2127,74 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       return htmlResponse(renderAudiencePageShell(sessionId));
     }
 
+    // GET /assets/agora-reveal-plugin.js - RevealAudience browser runtime
+    if (method === 'GET' && path === '/assets/agora-reveal-plugin.js') {
+      return new Response(renderAgoraRevealPluginJs(), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      });
+    }
+
+    // GET /deck/:presentationId/* - Serve Reveal.js presentation assets with plugin injection
+    const deckMatch = path.match(/^\/deck\/([^/]+)(?:\/(.*))?$/);
+    if (method === 'GET' && deckMatch) {
+      const presentationId = deckMatch[1]!;
+      const rawSubpath = (deckMatch[2] || '').trim();
+      const subpath = rawSubpath === '' || rawSubpath === '/' ? 'index.html' : rawSubpath;
+
+      const presentation = await hydratePresentationFromD1(env, presentationId);
+      if (!presentation) {
+        return errorResponse('Presentation not found', 404);
+      }
+
+      const r2Key = `presentations/${presentationId}/${presentation.revision}/deck/${subpath}`;
+      let bytes: Uint8Array | undefined = store.assetBlobs.get(r2Key)?.bytes;
+      let contentType: string | undefined = store.assetBlobs.get(r2Key)?.contentType;
+
+      if (!bytes) {
+        const r2 = asR2(env);
+        if (r2) {
+          const obj = await r2.get(r2Key);
+          if (obj) {
+            bytes = await obj.bytes();
+            contentType = obj.httpMetadata?.contentType || getMimeType(subpath);
+          }
+        }
+      }
+
+      if (!bytes) {
+        return errorResponse('Deck asset not found', 404);
+      }
+
+      contentType = contentType || getMimeType(subpath);
+
+      if (subpath === 'index.html' || subpath.endsWith('.html')) {
+        const rawHtml = new TextDecoder('utf-8').decode(bytes);
+        const injectedHtml = injectAgoraRevealPlugin(rawHtml);
+        return new Response(injectedHtml, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff',
+            'X-Frame-Options': 'SAMEORIGIN',
+            'Referrer-Policy': 'strict-origin-when-cross-origin',
+          },
+        });
+      }
+
+      return new Response(bytes.buffer as ArrayBuffer, {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'public, max-age=86400',
+        },
+      });
+    }
+
     // 0. GET /api/v1/presentations (List all presentations)
     if (method === 'GET' && path === '/api/v1/presentations') {
       const db = asD1(env);
@@ -2194,6 +2268,186 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       store.assets.set(id, []);
       await persistPresentationToD1(env, presentation, slides);
       return jsonResponse(presentation, 201);
+    }
+
+    // 1b. POST /api/v1/presentations/upload (Admin - Ingest Reveal.js ZIP or HTML Deck)
+    if (method === 'POST' && path === '/api/v1/presentations/upload') {
+      if (!authorizeAdmin(request)) {
+        return errorResponse('Unauthorized: Admin authentication required', 401);
+      }
+
+      const contentTypeHeader = request.headers.get('content-type') || '';
+      let fileBytes: Uint8Array | null = null;
+      let uploadFileName = 'deck.zip';
+      let titleOverride: string | undefined = url.searchParams.get('title') || undefined;
+      let descriptionOverride: string | undefined =
+        url.searchParams.get('description') || undefined;
+      let eventNameOverride: string | undefined = url.searchParams.get('eventName') || undefined;
+
+      if (contentTypeHeader.includes('multipart/form-data')) {
+        const formData = await request.formData().catch(() => null);
+        if (!formData) {
+          return errorResponse('Invalid multipart form data', 400);
+        }
+        const file = formData.get('file');
+        if (!file || typeof file === 'string') {
+          return errorResponse('Missing file in upload payload', 400);
+        }
+        const formFile = file as File;
+        uploadFileName = formFile.name || uploadFileName;
+        fileBytes = new Uint8Array(await formFile.arrayBuffer());
+        titleOverride = (formData.get('title') as string) || titleOverride;
+        descriptionOverride = (formData.get('description') as string) || descriptionOverride;
+        eventNameOverride = (formData.get('eventName') as string) || eventNameOverride;
+      } else if (contentTypeHeader.includes('application/json')) {
+        const body = (await request.json().catch(() => null)) as {
+          html?: string;
+          base64?: string;
+          title?: string;
+          description?: string;
+          eventName?: string;
+        } | null;
+        if (!body) return errorResponse('Invalid JSON payload', 400);
+        titleOverride = body.title || titleOverride;
+        descriptionOverride = body.description || descriptionOverride;
+        eventNameOverride = body.eventName || eventNameOverride;
+        if (body.html) {
+          fileBytes = new TextEncoder().encode(body.html);
+          uploadFileName = 'index.html';
+        } else if (body.base64) {
+          fileBytes = Uint8Array.from(atob(body.base64), (c) => c.charCodeAt(0));
+        } else {
+          return errorResponse('JSON payload must contain html or base64', 400);
+        }
+      } else {
+        const arrayBuf = await request.arrayBuffer().catch(() => null);
+        if (!arrayBuf || arrayBuf.byteLength === 0) {
+          return errorResponse('Empty request body', 400);
+        }
+        fileBytes = new Uint8Array(arrayBuf);
+        if (contentTypeHeader.includes('text/html')) {
+          uploadFileName = 'index.html';
+        }
+      }
+
+      if (!fileBytes || fileBytes.byteLength === 0) {
+        return errorResponse('No presentation data provided', 400);
+      }
+
+      let entries: ZipEntry[];
+      const isZip = isZipBuffer(fileBytes) || uploadFileName.toLowerCase().endsWith('.zip');
+      if (isZip) {
+        try {
+          entries = await unzipArchive(fileBytes);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : 'corrupted ZIP archive';
+          return errorResponse(`Failed to extract ZIP archive: ${message}`, 400);
+        }
+      } else {
+        entries = [{ name: 'index.html', data: fileBytes }];
+      }
+
+      const indexEntry = entries.find(
+        (e) => e.name === 'index.html' || e.name.toLowerCase().endsWith('/index.html'),
+      );
+      if (!indexEntry) {
+        return errorResponse(
+          'ZIP archive must contain an index.html presentation entry point',
+          400,
+        );
+      }
+
+      const indexHtml = new TextDecoder('utf-8').decode(indexEntry.data);
+      const parsedDeck = parseRevealDeckHtml(indexHtml);
+
+      const presentationId = generateSecureId('pres');
+      const finalTitle = titleOverride?.trim() || parsedDeck.title || 'Untitled Presentation';
+
+      const slides: SlideMetadata[] = parsedDeck.slides.map((s) => ({
+        ...s,
+        presentationId,
+        title: sanitizeText(s.title),
+      }));
+
+      const revision = 'rev-1';
+      const now = new Date().toISOString();
+      const presentation: Presentation = {
+        id: presentationId,
+        title: sanitizeText(finalTitle),
+        description: descriptionOverride ? sanitizeText(descriptionOverride) : undefined,
+        eventName: eventNameOverride ? sanitizeText(eventNameOverride) : undefined,
+        revision,
+        revisionHash: sha256Hex(indexHtml),
+        status: 'draft',
+        endingSlideId: slides[slides.length - 1]?.id || 'slide-1',
+        branding: { colors: { primary: '#2563eb' } },
+        slides,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      store.presentations.set(presentationId, presentation);
+      store.slides.set(presentationId, slides);
+      await persistPresentationToD1(env, presentation, slides);
+
+      const r2 = asR2(env);
+      const db = asD1(env);
+      const createdAssets: AssetManifestEntry[] = [];
+
+      for (const entry of entries) {
+        const r2Key = `presentations/${presentationId}/${revision}/deck/${entry.name}`;
+        const contentType = getMimeType(entry.name);
+        store.assetBlobs.set(r2Key, { bytes: entry.data, contentType });
+        if (r2) {
+          await r2.put(r2Key, entry.data, { httpMetadata: { contentType } });
+        }
+
+        const assetEntry: AssetManifestEntry = {
+          assetId: generateSecureId('asset'),
+          presentationId,
+          revision,
+          kind: 'deck-asset',
+          r2Key,
+          contentType,
+          byteSize: entry.data.byteLength,
+          createdAt: now,
+        };
+        createdAssets.push(assetEntry);
+
+        if (db) {
+          await db
+            .prepare(
+              `INSERT OR REPLACE INTO asset_manifests
+               (asset_id, presentation_id, revision, kind, slide_id, r2_key, content_type, byte_size, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              assetEntry.assetId,
+              assetEntry.presentationId,
+              assetEntry.revision,
+              assetEntry.kind,
+              assetEntry.slideId ?? null,
+              assetEntry.r2Key,
+              assetEntry.contentType,
+              assetEntry.byteSize,
+              assetEntry.createdAt,
+            )
+            .run();
+        }
+      }
+
+      const existingAssets = store.assets.get(presentationId) || [];
+      store.assets.set(presentationId, existingAssets.concat(createdAssets));
+
+      return jsonResponse(
+        {
+          presentation,
+          slides,
+          fileCount: entries.length,
+          deckUrl: `/deck/${presentationId}/index.html`,
+        },
+        201,
+      );
     }
 
     // 2. GET /api/v1/presentations/:id

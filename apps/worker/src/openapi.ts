@@ -146,6 +146,27 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
         },
       },
     },
+    '/api/v1/presentations/upload': {
+      post: {
+        tags: ['Presentations'],
+        operationId: 'uploadPresentationDeck',
+        summary: 'Upload Reveal.js presentation archive (ZIP) or standalone HTML deck',
+        security: adminSec,
+        responses: {
+          '201': jsonRes('Uploaded presentation with parsed slides', {
+            type: 'object',
+            properties: {
+              presentation: ref('Presentation'),
+              slides: { type: 'array', items: ref('SlideMetadata') },
+              fileCount: { type: 'integer' },
+              deckUrl: { type: 'string' },
+            },
+          }),
+          '400': errRes('Invalid upload or corrupted archive'),
+          '401': errRes('Unauthorized admin'),
+        },
+      },
+    },
     '/api/v1/presentations/{id}': {
       parameters: [pathParam('id', 'Presentation identifier')],
       get: {

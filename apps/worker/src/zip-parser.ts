@@ -1,0 +1,183 @@
+export interface ZipEntry {
+  name: string;
+  data: Uint8Array;
+}
+
+/**
+ * Checks whether the given buffer has a ZIP archive signature.
+ */
+export function isZipBuffer(buffer: Uint8Array): boolean {
+  if (buffer.length < 4) return false;
+  return buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
+}
+
+/**
+ * Resolves MIME type for common presentation and static web assets.
+ */
+export function getMimeType(filePath: string): string {
+  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
+  switch (ext) {
+    case 'html':
+    case 'htm':
+      return 'text/html; charset=utf-8';
+    case 'css':
+      return 'text/css; charset=utf-8';
+    case 'js':
+    case 'mjs':
+      return 'application/javascript; charset=utf-8';
+    case 'json':
+      return 'application/json; charset=utf-8';
+    case 'png':
+      return 'image/png';
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'gif':
+      return 'image/gif';
+    case 'svg':
+      return 'image/svg+xml';
+    case 'webp':
+      return 'image/webp';
+    case 'woff':
+      return 'font/woff';
+    case 'woff2':
+      return 'font/woff2';
+    case 'ttf':
+      return 'font/ttf';
+    case 'otf':
+      return 'font/otf';
+    case 'pdf':
+      return 'application/pdf';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
+/**
+ * Unpacks a standard ZIP archive into memory using native Web DecompressionStream.
+ * Zero external dependencies, compatible with Cloudflare Workers and Node.js.
+ */
+export async function unzipArchive(buffer: Uint8Array): Promise<ZipEntry[]> {
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+
+  // Locate End of Central Directory Record (EOCD signature 0x06054b50)
+  let eocdOffset = -1;
+  const maxSearch = Math.min(buffer.length - 22, 65557);
+  for (let i = buffer.length - 22; i >= buffer.length - 22 - maxSearch && i >= 0; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+
+  if (eocdOffset === -1) {
+    throw new Error('Invalid ZIP archive: End of Central Directory record not found');
+  }
+
+  const entryCount = view.getUint16(eocdOffset + 10, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+
+  const rawEntries: ZipEntry[] = [];
+  let curr = cdOffset;
+
+  for (let i = 0; i < entryCount; i++) {
+    if (curr + 46 > buffer.length) break;
+    if (view.getUint32(curr, true) !== 0x02014b50) break;
+
+    const compressionMethod = view.getUint16(curr + 10, true);
+    const compressedSize = view.getUint32(curr + 20, true);
+    const fileNameLength = view.getUint16(curr + 28, true);
+    const extraFieldLength = view.getUint16(curr + 30, true);
+    const fileCommentLength = view.getUint16(curr + 32, true);
+    const localHeaderOffset = view.getUint32(curr + 42, true);
+
+    const nameBytes = buffer.subarray(curr + 46, curr + 46 + fileNameLength);
+    const rawName = new TextDecoder().decode(nameBytes);
+
+    // Advance Central Directory pointer
+    curr += 46 + fileNameLength + extraFieldLength + fileCommentLength;
+
+    // Normalize and sanitize name to prevent directory traversal
+    const normalizedName = rawName
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '')
+      .split('/')
+      .filter((part) => part !== '.' && part !== '..')
+      .join('/');
+
+    if (!normalizedName || normalizedName.endsWith('/')) {
+      // Directory entry
+      continue;
+    }
+
+    // Read Local File Header
+    if (localHeaderOffset + 30 > buffer.length) continue;
+    const localNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+
+    if (dataStart + compressedSize > buffer.length) {
+      throw new Error(`Corrupted ZIP archive: entry ${normalizedName} extends beyond buffer`);
+    }
+
+    const compressedSlice = buffer.subarray(dataStart, dataStart + compressedSize);
+    let decompressed: Uint8Array;
+
+    if (compressionMethod === 0) {
+      // Stored (no compression)
+      decompressed = new Uint8Array(compressedSlice);
+    } else if (compressionMethod === 8) {
+      // Deflated (RFC 1951)
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      const chunk = new Uint8Array(compressedSlice.byteLength);
+      chunk.set(compressedSlice);
+      writer.write(chunk as unknown as BufferSource);
+      writer.close();
+
+      const reader = ds.readable.getReader();
+      const chunks: Uint8Array[] = [];
+      let totalLength = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          totalLength += value.length;
+        }
+      }
+      decompressed = new Uint8Array(totalLength);
+      let offset = 0;
+      for (const chunk of chunks) {
+        decompressed.set(chunk, offset);
+        offset += chunk.length;
+      }
+    } else {
+      throw new Error(
+        `Unsupported compression method ${compressionMethod} for entry ${normalizedName}`,
+      );
+    }
+
+    rawEntries.push({ name: normalizedName, data: decompressed });
+  }
+
+  // Strip common root folder wrapper if present (e.g. my-deck/index.html -> index.html)
+  const hasRootIndex = rawEntries.some((e) => e.name === 'index.html');
+  if (!hasRootIndex && rawEntries.length > 0) {
+    const firstSlash = rawEntries[0]!.name.indexOf('/');
+    if (firstSlash !== -1) {
+      const candidatePrefix = rawEntries[0]!.name.slice(0, firstSlash + 1);
+      const allSharePrefix = rawEntries.every((e) => e.name.startsWith(candidatePrefix));
+      const hasPrefixedIndex = rawEntries.some((e) => e.name === `${candidatePrefix}index.html`);
+
+      if (allSharePrefix && hasPrefixedIndex) {
+        return rawEntries.map((e) => ({
+          name: e.name.slice(candidatePrefix.length),
+          data: e.data,
+        }));
+      }
+    }
+  }
+
+  return rawEntries;
+}

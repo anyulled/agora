@@ -421,6 +421,24 @@ export function renderAdminPageShell(): string {
       .session-links a:hover {
         background: var(--color-surface-strong);
       }
+      .dropzone {
+        border: 2px dashed var(--color-border);
+        border-radius: 10px;
+        padding: 1.75rem 1.25rem;
+        text-align: center;
+        background: #090d16;
+        cursor: pointer;
+        transition: border-color 0.15s ease-in-out, background-color 0.15s ease-in-out;
+        margin-bottom: 0.9rem;
+      }
+      .dropzone:hover, .dropzone.dragover {
+        border-color: #60a5fa;
+        background-color: rgba(37, 99, 235, 0.08);
+      }
+      .dropzone:focus-visible {
+        outline: 2px solid #60a5fa;
+        outline-offset: 2px;
+      }
       .token-notice {
         font-size: 0.85rem;
         color: #fde047;
@@ -469,8 +487,25 @@ export function renderAdminPageShell(): string {
         </div>
       </section>
 
+      <section class="card" aria-labelledby="upload-deck-heading">
+        <h2 id="upload-deck-heading">Upload Reveal.js Deck (ZIP or HTML)</h2>
+        <p style="color: var(--color-muted); font-size: 0.9rem; margin-top: 0;">
+          Upload a Reveal.js presentation archive (.zip) or standalone HTML file. Slides, assets, and 2D navigation coordinates are automatically extracted.
+        </p>
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop presentation files here or click to select">
+          <input type="file" id="deck-file-input" accept=".zip,.html,.htm" style="display: none;" />
+          <p style="margin: 0; font-weight: 600;">Drag &amp; drop ZIP or HTML deck here, or <span style="color: #60a5fa; text-decoration: underline;">browse files</span></p>
+          <span style="display: block; margin-top: 0.35rem; color: var(--color-muted); font-size: 0.85rem;">Accepts .zip archives (with index.html, CSS, JS, images) or raw HTML decks</span>
+        </div>
+        <div id="file-info" style="margin-bottom: 0.75rem; color: #93c5fd; font-size: 0.9rem;" hidden></div>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <input id="upload-deck-title" type="text" placeholder="Optional title override..." style="flex: 1; min-width: 200px; margin-bottom: 0;" />
+          <button id="btn-upload-deck" type="button" class="btn-primary" disabled>Upload &amp; Parse Deck</button>
+        </div>
+      </section>
+
       <section class="card" aria-labelledby="create-pres-heading">
-        <h2 id="create-pres-heading">Create Presentation</h2>
+        <h2 id="create-pres-heading">Create Presentation (Manual)</h2>
         <form id="create-pres-form">
           <label for="pres-title">Title *</label>
           <input id="pres-title" type="text" placeholder="e.g. Modern Web Architecture" required />
@@ -548,6 +583,7 @@ export function renderAdminPageShell(): string {
               '</div>' +
               (p.description ? '<p style="margin: 0; color: var(--color-muted); font-size: 0.9rem;">' + p.description + '</p>' : '') +
               '<div class="pres-actions">' +
+                '<a href="/deck/' + encodeURIComponent(p.id) + '/index.html" target="_blank" rel="noopener" class="btn-outline" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">View Deck</a>' +
                 '<button type="button" class="btn-primary btn-launch" data-id="' + p.id + '">Start Live Session</button>' +
                 '<button type="button" class="btn-danger btn-delete" data-id="' + p.id + '" data-title="' + (p.title || 'Untitled').replace(/"/g, '&quot;') + '">Delete</button>' +
               '</div>' +
@@ -611,6 +647,8 @@ export function renderAdminPageShell(): string {
             '<input id="display-token" type="text" readonly value="' + session.presenterToken + '" style="margin-bottom: 0.25rem;" />' +
           '</div>' +
           '<div class="session-links">' +
+            '<a href="/deck/' + encodeURIComponent(session.presentationId) + '/index.html?sessionId=' + encodeURIComponent(session.id) + '&token=' + encodeURIComponent(session.presenterToken) + '" target="_blank" rel="noopener">Presenter Deck (Synced) &rarr;</a>' +
+            '<a href="/deck/' + encodeURIComponent(session.presentationId) + '/index.html?sessionId=' + encodeURIComponent(session.id) + '&role=projection" target="_blank" rel="noopener">Projector Deck (Synced) &rarr;</a>' +
             '<a href="' + presenterUrl + '" target="_blank" rel="noopener">Open Presenter Console &rarr;</a>' +
             '<a href="' + audienceUrl + '" target="_blank" rel="noopener">Open Audience Companion &rarr;</a>' +
             '<a href="' + projectorUrl + '" target="_blank" rel="noopener">Open Projector View &rarr;</a>' +
@@ -651,6 +689,81 @@ export function renderAdminPageShell(): string {
           loadPresentations();
         } catch (err) {
           setStatus('Failed to create: ' + err.message, true);
+        }
+      });
+
+      const dropzone = document.getElementById('dropzone');
+      const fileInput = document.getElementById('deck-file-input');
+      const fileInfo = document.getElementById('file-info');
+      const uploadTitleInput = document.getElementById('upload-deck-title');
+      const uploadBtn = document.getElementById('btn-upload-deck');
+      let selectedDeckFile = null;
+
+      function selectFile(file) {
+        selectedDeckFile = file;
+        fileInfo.hidden = false;
+        fileInfo.textContent = 'Selected: ' + file.name + ' (' + Math.round(file.size / 1024) + ' KB)';
+        uploadBtn.disabled = false;
+      }
+
+      dropzone.addEventListener('click', () => fileInput.click());
+      dropzone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          fileInput.click();
+        }
+      });
+      dropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropzone.classList.add('dragover');
+      });
+      dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+      dropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('dragover');
+        if (e.dataTransfer && e.dataTransfer.files.length > 0) {
+          selectFile(e.dataTransfer.files[0]);
+        }
+      });
+      fileInput.addEventListener('change', () => {
+        if (fileInput.files && fileInput.files.length > 0) {
+          selectFile(fileInput.files[0]);
+        }
+      });
+
+      uploadBtn.addEventListener('click', async () => {
+        if (!selectedDeckFile) return;
+        uploadBtn.disabled = true;
+        uploadBtn.textContent = 'Uploading...';
+        try {
+          const fd = new FormData();
+          fd.append('file', selectedDeckFile);
+          const title = uploadTitleInput.value.trim();
+          if (title) fd.append('title', title);
+
+          const headers = {};
+          if (adminToken) headers['x-admin-token'] = adminToken;
+
+          const res = await fetch('/api/v1/presentations/upload', {
+            method: 'POST',
+            headers,
+            body: fd,
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error || ('Upload failed (' + res.status + ')'));
+          }
+          setStatus('Deck uploaded! Parsed ' + (data.slides ? data.slides.length : 0) + ' slide(s).');
+          selectedDeckFile = null;
+          fileInput.value = '';
+          fileInfo.hidden = true;
+          uploadTitleInput.value = '';
+          uploadBtn.textContent = 'Upload & Parse Deck';
+          loadPresentations();
+        } catch (err) {
+          setStatus('Error uploading deck: ' + err.message, true);
+          uploadBtn.disabled = false;
+          uploadBtn.textContent = 'Upload & Parse Deck';
         }
       });
 
@@ -1237,4 +1350,135 @@ export function renderAudiencePageShell(sessionId: string): string {
     </script>
   </body>
 </html>`;
+}
+
+/**
+ * Serves the Agora RevealAudience browser runtime bundle and synchronization bridge.
+ * Route: GET /assets/agora-reveal-plugin.js
+ */
+export function renderAgoraRevealPluginJs(): string {
+  return `/**
+ * Agora RevealAudience Plugin & Synchronization Bridge
+ * Connects Reveal.js presentations to Agora live sessions.
+ */
+(function(global) {
+  'use strict';
+
+  function getQueryParam(name) {
+    var match = RegExp('[?&]' + name + '=([^&]*)').exec(window.location.search);
+    return match ? decodeURIComponent(match[1].replace(/\\+/g, ' ')) : null;
+  }
+
+  function getSlideId(slideEl, h, v) {
+    if (!slideEl) return 'slide-' + (h + 1) + (v > 0 ? '-' + (v + 1) : '');
+    var sid = slideEl.getAttribute('data-slide-id') || slideEl.getAttribute('id');
+    return sid ? sid.trim() : ('slide-' + (h + 1) + (v > 0 ? '-' + (v + 1) : ''));
+  }
+
+  var AgoraRevealPlugin = {
+    id: 'audience',
+    init: function(deck) {
+      var sessionId = getQueryParam('sessionId') || getQueryParam('session');
+      var token = getQueryParam('token');
+      var role = getQueryParam('role') || (token ? 'presenter' : 'projection');
+
+      if (!sessionId) return;
+
+      var protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      var wsUrl = protocol + '//' + window.location.host + '/api/v1/sessions/' + encodeURIComponent(sessionId) + '/ws';
+      if (token) wsUrl += '?token=' + encodeURIComponent(token);
+
+      var ws = null;
+
+      function connect() {
+        try {
+          ws = new WebSocket(wsUrl);
+          ws.onmessage = function(ev) {
+            try {
+              var event = JSON.parse(ev.data);
+              if (event.type === 'slide.changed' && role !== 'presenter' && event.payload) {
+                var p = event.payload;
+                if (typeof p.horizontalIndex === 'number') {
+                  deck.slide(p.horizontalIndex, p.verticalIndex || 0);
+                }
+              }
+            } catch (_) {}
+          };
+          ws.onclose = function() {
+            setTimeout(connect, 3000);
+          };
+        } catch (_) {}
+      }
+      connect();
+
+      // Speaker slide navigation hook
+      deck.on('slidechanged', function(ev) {
+        var h = ev.indexh;
+        var v = ev.indexv || 0;
+        var slideId = getSlideId(ev.currentSlide, h, v);
+
+        if (ws && ws.readyState === WebSocket.OPEN && token) {
+          ws.send(JSON.stringify({
+            type: 'slide.changed',
+            sessionId: sessionId,
+            payload: {
+              slideId: slideId,
+              horizontalIndex: h,
+              verticalIndex: v,
+              timestamp: new Date().toISOString()
+            }
+          }));
+        }
+      });
+    }
+  };
+
+  global.RevealAudience = AgoraRevealPlugin;
+  global.AgoraRevealSync = {
+    init: function() {
+      if (global.Reveal) {
+        if (typeof global.Reveal.registerPlugin === 'function') {
+          global.Reveal.registerPlugin('audience', AgoraRevealPlugin);
+        } else if (typeof global.Reveal.on === 'function') {
+          global.Reveal.on('ready', function() {
+            AgoraRevealPlugin.init(global.Reveal);
+          });
+          if (global.Reveal.isReady && global.Reveal.isReady()) {
+            AgoraRevealPlugin.init(global.Reveal);
+          }
+        }
+      }
+    }
+  };
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'complete' || document.readyState === 'interactive') {
+      setTimeout(function() { global.AgoraRevealSync.init(); }, 100);
+    } else {
+      document.addEventListener('DOMContentLoaded', function() {
+        global.AgoraRevealSync.init();
+      });
+    }
+  }
+})(typeof window !== 'undefined' ? window : this);
+`;
+}
+
+/**
+ * Dynamically injects the Agora synchronization script and RevealAudience plugin
+ * before </body> in the presentation index.html.
+ */
+export function injectAgoraRevealPlugin(html: string): string {
+  const injection = `<!-- Agora Reveal.js Audience Synchronization Plugin -->
+<script src="/assets/agora-reveal-plugin.js"></script>
+<script>
+  if (typeof window !== 'undefined' && window.AgoraRevealSync) {
+    window.AgoraRevealSync.init();
+  }
+</script>`;
+
+  if (/<\/body>/i.test(html)) {
+    return html.replace(/<\/body>/i, `${injection}\n</body>`);
+  }
+  return `${html}\n${injection}`;
 }

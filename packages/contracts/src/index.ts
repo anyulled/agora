@@ -153,7 +153,7 @@ export interface AssetManifestEntry {
   assetId: string;
   presentationId: string;
   revision: string;
-  kind: 'slide-png' | 'deck-pdf' | 'logo';
+  kind: 'slide-png' | 'deck-pdf' | 'logo' | 'deck-asset';
   slideId?: string;
   r2Key: string;
   contentType: string;
