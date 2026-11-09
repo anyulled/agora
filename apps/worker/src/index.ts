@@ -46,9 +46,15 @@ import type {
   LocalR2Bucket,
 } from './cloudflare-emulator';
 import { AGORA_OPENAPI_SPEC, renderOpenApiDocsHtml } from './openapi';
+import {
+  renderAdminPageShell,
+  renderAudiencePageShell,
+  renderLandingPageShell,
+} from './web-shells';
 
 export * from './cloudflare-emulator';
 export * from './openapi';
+export * from './web-shells';
 
 export interface WorkerEnv {
   ADMIN_TOKEN?: string;
@@ -505,7 +511,12 @@ function errorResponse(message: string, status = 400): Response {
 function htmlResponse(markup: string, status = 200): Response {
   return new Response(markup, {
     status,
-    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+    },
   });
 }
 
@@ -2087,6 +2098,27 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       }
 
       return htmlResponse(renderProjectorPageShell(sessionId));
+    }
+
+    // GET / - Unified landing & audience join page
+    if (method === 'GET' && path === '/') {
+      return htmlResponse(renderLandingPageShell());
+    }
+
+    // GET /admin - Admin presentation management dashboard
+    if (method === 'GET' && path === '/admin') {
+      return htmlResponse(renderAdminPageShell());
+    }
+
+    // GET /audience/:sessionId - Mobile audience companion page
+    const audiencePageMatch = path.match(/^\/audience\/([^/]+)$/);
+    if (method === 'GET' && audiencePageMatch) {
+      const sessionId = audiencePageMatch[1]!;
+      const session = await hydrateSessionFromDO(env, sessionId);
+      if (!session) {
+        return errorResponse('Session not found', 404);
+      }
+      return htmlResponse(renderAudiencePageShell(sessionId));
     }
 
     // 0. GET /api/v1/presentations (List all presentations)

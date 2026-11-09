@@ -572,6 +572,91 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(projectorHtml).not.toContain('Complete Session');
   });
 
+  it('serves lightweight accessible HTML shells for landing, admin, and audience companion with security headers', async () => {
+    // 1. GET / - Landing & Join page
+    const landingRes = await app.fetch(new Request('https://api.agora.test/'));
+    expect(landingRes.status).toBe(200);
+    expect(landingRes.headers.get('Content-Type')).toContain('text/html');
+    expect(landingRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(landingRes.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
+    expect(landingRes.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+    const landingHtml = await landingRes.text();
+    expect(landingHtml).toContain('Agora — Interactive Presentations');
+    expect(landingHtml).toContain('Join a Live Session');
+    expect(landingHtml).toContain('id="session-code-input"');
+    expect(landingHtml).toContain('href="/admin"');
+
+    // 2. GET /admin - Admin presentation management dashboard
+    const adminRes = await app.fetch(new Request('https://api.agora.test/admin'));
+    expect(adminRes.status).toBe(200);
+    expect(adminRes.headers.get('Content-Type')).toContain('text/html');
+    expect(adminRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(adminRes.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
+    expect(adminRes.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+    const adminHtml = await adminRes.text();
+    expect(adminHtml).toContain('Agora Admin Console');
+    expect(adminHtml).toContain('Admin Authentication');
+    expect(adminHtml).toContain('id="admin-token"');
+    expect(adminHtml).toContain('Create Presentation');
+    expect(adminHtml).toContain('id="pres-title"');
+    expect(adminHtml).toContain('id="presentations-list"');
+
+    // 3. GET /audience/:sessionId - Mobile audience companion
+    const notFoundRes = await app.fetch(
+      new Request('https://api.agora.test/audience/missing-session-xyz'),
+    );
+    expect(notFoundRes.status).toBe(404);
+
+    const testPresId = 'aud-deck-test';
+    const testSessionId = 'aud-sess-test';
+    const testSlides = [
+      {
+        id: 's1',
+        presentationId: testPresId,
+        title: 'Audience Intro',
+        horizontalIndex: 0,
+        verticalIndex: 0,
+        order: 0,
+      },
+    ];
+    app.store.presentations.set(testPresId, {
+      id: testPresId,
+      title: 'Audience Deck',
+      revision: 'rev-1',
+      status: 'published',
+      endingSlideId: 's1',
+      branding: { colors: {} },
+      slides: testSlides,
+    });
+    app.store.slides.set(testPresId, testSlides);
+    app.store.sessions.set(testSessionId, {
+      id: testSessionId,
+      presentationId: testPresId,
+      presentationRevision: 'rev-1',
+      status: 'live',
+      currentSlideId: 's1',
+      revealedSlideIds: ['s1'],
+      pdfDownloadUnlocked: false,
+      connectedParticipants: 0,
+    });
+
+    const audienceRes = await app.fetch(
+      new Request(`https://api.agora.test/audience/${testSessionId}`),
+    );
+    expect(audienceRes.status).toBe(200);
+    expect(audienceRes.headers.get('Content-Type')).toContain('text/html');
+    expect(audienceRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(audienceRes.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
+    expect(audienceRes.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+    const audienceHtml = await audienceRes.text();
+    expect(audienceHtml).toContain('Agora Audience Companion');
+    expect(audienceHtml).toContain('Join Live Session');
+    expect(audienceHtml).toContain('Send Reaction');
+    expect(audienceHtml).toContain('Active Polls');
+    expect(audienceHtml).toContain('Ask a Question');
+    expect(audienceHtml).toContain(testSessionId);
+  });
+
   it('manages Q&A, idempotent upvote toggling, and presenter status updates', async () => {
     // Create presentation and session
     const presRes = await app.fetch(

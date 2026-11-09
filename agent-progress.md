@@ -1,5 +1,16 @@
 # Agora Engineering Progress Log
 
+## Session 037 Phase 1 Production Web Shell (All-in-one Worker deployment) — 2026-11-09
+- Implemented Phase 1 of the refinement plan by adding Worker-served web shells for landing, admin dashboard, and audience companion.
+- Added `apps/worker/src/web-shells.ts` providing self-contained, accessible (WCAG 2.2 AA), lightweight HTML shells for:
+  - `GET /`: Unified landing & audience join page where attendees can enter a session code or scan a QR code to join an active presentation, with direct link to the Admin portal.
+  - `GET /admin`: Admin presentation management dashboard supporting deck creation with slide titles, presentation listing, live session launcher with presenter token exposure and multi-view links, and presentation deletion with confirmation guards.
+  - `GET /audience/:sessionId`: Mobile audience companion page connecting via WebSocket (`/api/v1/sessions/:id/ws`) with real-time attendee reactions (👍, 🤔, ❤️, 😴), slide-scoped Q&A submission and upvoting, and active poll voting with live result updates.
+- Hardened all HTML responses with standard security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`).
+- Clean Architecture verified: `packages/domain` and `packages/application` remain 100% pure.
+- Added integration test coverage in `tests/integration/worker-api.test.ts` verifying `GET /`, `GET /admin`, and `GET /audience/:sessionId` return 200 OK with `text/html`, along with 404 validation for missing sessions.
+- Full `./init.sh` and `pnpm run verify` passed with 15/15 test files, 214/214 tests, and all 3 victory layers. Total jscpd duplication remains at 1.6% (<= 3.0% threshold).
+
 ## Session 036 local duplication threshold alignment — 2026-10-19
 - Aligned jscpd's total duplication threshold with SonarCloud's 3% quality gate while retaining the separate 10% per-file guard; documented that local source coverage and Sonar new-code scope differ.
 - Updated detector regression coverage for exactly 3.0% passing, 3.1% total failing, and a file exceeding 10% failing independently.
