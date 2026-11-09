@@ -1,5 +1,37 @@
 # Agora Engineering Progress Log
 
+## Session 039 Phase 4 & Phase 5 (Hosted Projector Deck Integration & GitHub Repository Sync) — 2026-11-09
+- Implemented Phase 4 (Hosted Projector Deck Integration) and Phase 5 (GitHub Repository Sync) of the Agora presentation system:
+  1. Hosted Projector Deck Integration (`GET /projector/:sessionId`):
+     - Automatically detects when a presentation has an uploaded Reveal.js deck (`hasUploadedDeck`).
+     - Renders a full-screen interactive Reveal.js projector view (`renderProjectorDeckPageShell`) seamlessly framing `/deck/:presentationId/index.html?sessionId=:sessionId&role=projection`.
+     - Real-time slide transition synchronization over WebSocket (`slide.changed` events directly drive Reveal navigation).
+     - Non-intrusive floating HUD: Displays audience join QR code thumbnail, human-readable join URL (`/audience/:sessionId`), and live active attendee counter (`👥 <span id="attendee-count">`).
+     - Animated floating emoji reaction stream (`#reaction-stream`): Live reaction bursts (`👍`, `🤔`, `❤️`, `😴`) float upward across the screen on `reaction.added` events.
+     - Real-time Poll Overlay Modal (`#poll-overlay`): Unobtrusively pops up live bar chart results with option labels, vote counts, percentage progress bars, and total responses when presenter triggers `poll.reveal`.
+     - Offline fallback: Full keyboard navigation listener forwarding (`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Space`, `PageUp`, `PageDown`) to the Reveal deck, ensuring the speaker can advance slides even if disconnected.
+     - Gracefully preserves fragment polling fallback (`GET /projector/:sessionId?fragment=1`) and non-deck session shells (`renderProjectorPageShell`).
+  2. GitHub Repository Sync (`POST /api/v1/presentations/github-sync`):
+     - Admin authenticated API endpoint for importing and synchronizing Reveal.js decks directly from GitHub repositories.
+     - Validates and parses GitHub repository URLs (`https://github.com/owner/repo`, tree branch URLs, etc.).
+     - Fetches repository archives (tarball `.tar.gz` or `.zip`) using standard `fetch` with branch fallback (`main` -> `master`).
+     - Zero-dependency archive unpacker (`unpackArchive` in `apps/worker/src/zip-parser.ts`): Supports ZIP, GZIP (`new DecompressionStream('gzip')`), and POSIX/USTAR tarball decoding (`parseTarArchive`).
+     - Strips top-level GitHub directory wrapping (`owner-repo-commit/`) and handles user-specified `rootFolder` subdirectories.
+     - Extracts and parses `index.html` via pure `parseRevealDeckHtml`, updates D1 SQLite and R2 private storage.
+     - Increments presentation revision (`bumpRevision`) on re-sync and persists `github_repo_url` and `github_branch` columns.
+  3. Admin Dashboard Enhancements (`GET /admin`):
+     - Added "Import / Sync from GitHub" card alongside the ZIP uploader with repository URL, branch, subfolder, and title override inputs.
+     - Added GitHub repository badge and one-click "Sync with GitHub" button on presentation cards for instant re-synchronization.
+  4. Database & Schemas:
+     - Added `github_repo_url` and `github_branch` columns to `presentations` table in `infrastructure/cloudflare/schema.sql` and `infrastructure/cloudflare/migrations/0001_initial.sql`.
+     - Updated `Presentation` interface in `packages/contracts/src/index.ts`.
+     - Documented `POST /api/v1/presentations/github-sync`, `GitHubSyncInput`, and `GitHubSyncResponse` in `apps/worker/src/openapi.ts` and regenerated `docs/openapi.json` (31 paths, 19 schemas verified).
+  5. Verification & Quality:
+     - Added integration tests in `tests/integration/worker-api.test.ts` covering full-screen projector view, floating HUD, reaction stream, poll overlay, keyboard navigation, GitHub archive sync, revision bumping, and error guards.
+     - Full `./init.sh` passed: 15/15 test files and 221/221 tests passing.
+     - Clean Architecture verified: `packages/domain` and `packages/application` remain 100% pure.
+     - Duplication remains at 2.0% (quality threshold <= 3.0%).
+
 ## Session 038 Phase 2 & Phase 3 (ZIP Deck Ingestion, Automatic Slide Parsing, and Deck Asset Serving with Plugin Injection) — 2026-11-09
 - Implemented Phase 2 and Phase 3 of the Agora presentation system:
   1. Deck Ingestion API (`POST /api/v1/presentations/upload`):

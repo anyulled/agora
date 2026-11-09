@@ -181,3 +181,210 @@ export async function unzipArchive(buffer: Uint8Array): Promise<ZipEntry[]> {
 
   return rawEntries;
 }
+
+/**
+ * Checks whether the given buffer has a GZIP archive signature (0x1f, 0x8b).
+ */
+export function isGzipBuffer(buffer: Uint8Array): boolean {
+  return buffer.length >= 2 && buffer[0] === 0x1f && buffer[1] === 0x8b;
+}
+
+/**
+ * Checks whether the given buffer has a TAR (USTAR) header signature.
+ */
+export function isTarBuffer(buffer: Uint8Array): boolean {
+  if (buffer.length < 512) return false;
+  return (
+    buffer[257] === 0x75 &&
+    buffer[258] === 0x73 &&
+    buffer[259] === 0x74 &&
+    buffer[260] === 0x61 &&
+    buffer[261] === 0x72
+  );
+}
+
+/**
+ * Decompresses a GZIP-compressed buffer using native Web DecompressionStream.
+ */
+export async function decompressGzip(buffer: Uint8Array): Promise<Uint8Array> {
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  writer.write(buffer as unknown as BufferSource);
+  writer.close();
+
+  const reader = ds.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalLength = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      totalLength += value.length;
+    }
+  }
+
+  const result = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return result;
+}
+
+/**
+ * Parses a standard POSIX/USTAR TAR archive into memory entries.
+ */
+export function parseTarArchive(buffer: Uint8Array): ZipEntry[] {
+  const entries: ZipEntry[] = [];
+  let offset = 0;
+  const decoder = new TextDecoder('utf-8');
+
+  while (offset + 512 <= buffer.length) {
+    const isZeroBlock = buffer.subarray(offset, offset + 512).every((b) => b === 0);
+    if (isZeroBlock) {
+      break;
+    }
+
+    const nameBytes = buffer.subarray(offset, offset + 100);
+    let nameEnd = nameBytes.indexOf(0);
+    if (nameEnd === -1) nameEnd = 100;
+    let rawName = decoder.decode(nameBytes.subarray(0, nameEnd)).trim();
+
+    const prefixBytes = buffer.subarray(offset + 345, offset + 500);
+    let prefixEnd = prefixBytes.indexOf(0);
+    if (prefixEnd === -1) prefixEnd = 155;
+    const prefix = decoder.decode(prefixBytes.subarray(0, prefixEnd)).trim();
+    if (prefix) {
+      rawName = `${prefix}/${rawName}`;
+    }
+
+    const sizeBytes = buffer.subarray(offset + 124, offset + 136);
+    const sizeStr = decoder.decode(sizeBytes).replace(/\0.*$/, '').trim();
+    const size = sizeStr ? Number.parseInt(sizeStr, 8) : 0;
+
+    const typeFlag = buffer[offset + 156];
+    const isRegularFile = typeFlag === 0 || typeFlag === 48;
+
+    const dataStart = offset + 512;
+    const dataEnd = dataStart + size;
+
+    offset = dataStart + Math.ceil(size / 512) * 512;
+
+    if (!isRegularFile || size === 0) {
+      continue;
+    }
+
+    const normalizedName = rawName
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '')
+      .split('/')
+      .filter((part) => part !== '.' && part !== '..')
+      .join('/');
+
+    if (!normalizedName || normalizedName.endsWith('/')) {
+      continue;
+    }
+
+    const data = buffer.slice(dataStart, dataEnd);
+    entries.push({ name: normalizedName, data });
+  }
+
+  return entries;
+}
+
+export interface ParsedGitHubUrl {
+  owner: string;
+  repo: string;
+  branch?: string;
+}
+
+/**
+ * Validates and extracts owner, repository, and optional branch from a GitHub URL.
+ */
+export function parseGitHubUrl(rawUrl: string): ParsedGitHubUrl | null {
+  const cleaned = rawUrl.trim().replace(/\.git$/i, '');
+  const match = cleaned.match(
+    /(?:https?:\/\/)?github\.com\/([^/]+)\/([^/]+?)(?:\/tree\/([^/]+))?(?:\/.*)?$/i,
+  );
+  if (!match) return null;
+  const owner = match[1]!;
+  const repo = match[2]!;
+  const branch = match[3] || undefined;
+  return { owner, repo, branch };
+}
+
+/**
+ * Unpacks any presentation archive (ZIP, TAR.GZ, or TAR) into normalized file entries.
+ * Automatically handles root folder wrapping (e.g. GitHub's owner-repo-sha/ directory)
+ * and optional user-specified rootFolder.
+ */
+export async function unpackArchive(buffer: Uint8Array, rootFolder?: string): Promise<ZipEntry[]> {
+  let entries: ZipEntry[];
+
+  if (isZipBuffer(buffer)) {
+    entries = await unzipArchive(buffer);
+  } else if (isGzipBuffer(buffer)) {
+    const tarBuf = await decompressGzip(buffer);
+    entries = parseTarArchive(tarBuf);
+  } else if (isTarBuffer(buffer)) {
+    entries = parseTarArchive(buffer);
+  } else {
+    try {
+      entries = await unzipArchive(buffer);
+    } catch {
+      try {
+        const tarBuf = await decompressGzip(buffer);
+        entries = parseTarArchive(tarBuf);
+      } catch {
+        throw new Error('Unsupported presentation archive format. Expected ZIP or TAR.GZ.');
+      }
+    }
+  }
+
+  if (entries.length > 0) {
+    const firstSlash = entries[0]!.name.indexOf('/');
+    if (firstSlash !== -1) {
+      const topDir = entries[0]!.name.slice(0, firstSlash + 1);
+      const allShareTopDir = entries.every((e) => e.name.startsWith(topDir));
+      if (allShareTopDir) {
+        entries = entries.map((e) => ({
+          name: e.name.slice(topDir.length),
+          data: e.data,
+        }));
+      }
+    }
+  }
+
+  if (rootFolder) {
+    const cleanFolder = rootFolder.trim().replace(/^\/+|\/+$/g, '');
+    if (cleanFolder) {
+      const prefix = `${cleanFolder}/`;
+      const subEntries = entries.filter((e) => e.name.startsWith(prefix));
+      if (subEntries.length > 0) {
+        entries = subEntries.map((e) => ({
+          name: e.name.slice(prefix.length),
+          data: e.data,
+        }));
+      }
+    }
+  }
+
+  const hasIndex = entries.some((e) => e.name === 'index.html');
+  if (!hasIndex && entries.length > 0) {
+    const indexEntry = entries.find((e) => e.name.endsWith('/index.html'));
+    if (indexEntry) {
+      const dirPrefix = indexEntry.name.slice(0, indexEntry.name.lastIndexOf('/') + 1);
+      const inSameDir = entries.filter((e) => e.name.startsWith(dirPrefix));
+      if (inSameDir.length > 0 && inSameDir.length >= Math.floor(entries.length * 0.5)) {
+        entries = inSameDir.map((e) => ({
+          name: e.name.slice(dirPrefix.length),
+          data: e.data,
+        }));
+      }
+    }
+  }
+
+  return entries;
+}

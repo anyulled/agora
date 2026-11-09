@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS presentations (
   status TEXT NOT NULL DEFAULT 'draft',
   ending_slide_id TEXT NOT NULL,
   branding_json TEXT NOT NULL DEFAULT '{}',
+  github_repo_url TEXT,
+  github_branch TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

@@ -1,6 +1,6 @@
 {
   "project": "agora",
-  "last_updated": "2026-11-09T13:28:00.000Z",
+  "last_updated": "2026-11-09T14:47:00.000Z",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
@@ -574,9 +574,16 @@
         {
           "type": "integration_test",
           "target": "tests/integration/worker-api.test.ts",
-          "timestamp": "2026-10-19T14:38:05Z",
+          "timestamp": "2026-11-09T14:47:00Z",
           "result": "passed",
-          "assertions": 12
+          "assertions": 20
+        },
+        {
+          "type": "verification",
+          "target": "./init.sh",
+          "timestamp": "2026-11-09T14:47:28Z",
+          "result": "passed",
+          "assertions": 221
         },
         {
           "type": "verification",
@@ -593,7 +600,7 @@
           "assertions": 194
         }
       ],
-      "notes": "Presenter and projector session pages are now served by the Worker via /presenter/:sessionId and /projector/:sessionId, with authenticated presenter navigation, keyboard arrow handling, live metrics refresh, and strict projection isolation from private controls."
+      "notes": "Presenter and projector session pages are served by the Worker via /presenter/:sessionId and /projector/:sessionId. Phase 4 provides full-screen interactive Reveal.js hosted projector view with real-time WebSocket slide transition sync, non-intrusive floating HUD (join QR code, /audience/:sessionId link, attendee counter), floating emoji reaction stream (👍, 🤔, ❤️, 😴), real-time bar chart poll overlay modal on poll.reveal, and offline keyboard fallback. Phase 5 adds GitHub Sync API (POST /api/v1/presentations/github-sync) with tarball/archive ingestion, D1/R2 persistence, and one-click sync from /admin."
     },
     {
       "id": "SPEC-013",

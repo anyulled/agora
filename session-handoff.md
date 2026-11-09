@@ -1,50 +1,55 @@
 # Agora Session Handoff
 
 ## Verified Now
-- Phase 2 & Phase 3 (ZIP Deck Ingestion, Automatic Slide Parsing, and Deck Asset Serving with Plugin Injection) successfully implemented and verified.
-- Deck Ingestion API (`POST /api/v1/presentations/upload`):
-  - Accepts multipart/form-data, raw ZIP archives, raw HTML, and JSON payloads.
-  - Automatically unzips archives in memory via Web DecompressionStream (`deflate-raw`), extracts `index.html` and assets, and stores them in R2 under `presentations/:presentationId/:revision/deck/<filename>` with manifests in D1.
-- Automatic 2D Slide Parser (`packages/domain/src/slide-parser.ts`):
-  - Pure TypeScript implementation with zero DOM/jsdom dependencies, strictly preserving Clean Architecture invariants.
-  - Parses top-level `<section>` horizontal slides and nested `<section>` vertical slides with accurate 2D coordinates `(horizontalIndex, verticalIndex, order)`.
-  - Extracts slide title from `data-title`, `<h1>`, `<h2>` (or document `<title>`) and stable slide ID from `data-slide-id` or `id`.
-  - Identifies embedded `data-component="audience-qa"` for interactive Q&A slides.
-- Deck Asset Serving & Plugin Injection (`GET /deck/:presentationId/*`):
-  - Serves static assets (CSS, JS, images, fonts) directly from R2 with appropriate MIME types and cache headers.
-  - Automatically injects the Agora synchronization script and RevealAudience plugin before `</body>` in `index.html`.
-  - Serves RevealAudience browser runtime bundle at `GET /assets/agora-reveal-plugin.js`.
-  - Returns 404 for missing assets or non-existent presentations.
-- Admin Console (`GET /admin`):
-  - Added Drag & Drop / file selector upload interface for ZIP decks and HTML presentations.
-  - Added "View Deck" buttons on presentation cards and synchronized Presenter/Projector deck links on live session launch.
-- OpenAPI 3.1.0:
-  - Documented `POST /api/v1/presentations/upload` in `apps/worker/src/openapi.ts` and regenerated `docs/openapi.json` (30 paths verified).
+- Phase 4 (Hosted Projector Deck Integration) and Phase 5 (GitHub Repository Sync) successfully implemented and verified.
+- Hosted Projector Screen Integration (`GET /projector/:sessionId`):
+  - Detects presentations with uploaded Reveal.js decks (`hasUploadedDeck`).
+  - Renders full-screen interactive Reveal.js deck framed seamlessly at `/deck/:presentationId/index.html?sessionId=:sessionId&role=projection`.
+  - Real-time slide transition synchronization over WebSocket (`slide.changed` event triggers `Reveal.slide()`).
+  - Non-intrusive floating HUD: Displays join QR code thumbnail, join URL (`/audience/:sessionId`), and live active attendee counter (`👥 <span id="attendee-count">`).
+  - Floating emoji reaction stream: Animates real-time attendee bursts (`👍`, `🤔`, `❤️`, `😴`) floating upwards on `reaction.added`.
+  - Real-time Poll Overlay Modal (`#poll-overlay`): Pops up live bar chart results with option labels, vote counts, percentage progress bars, and total responses when presenter triggers `poll.reveal`.
+  - Offline fallback: Full keyboard navigation listener forwarding (`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Space`, `PageUp`, `PageDown`) to the Reveal deck, ensuring the speaker can advance slides even if disconnected.
+  - Preserves fragment polling fallback (`GET /projector/:sessionId?fragment=1`) and non-deck session shells (`renderProjectorPageShell`).
+- GitHub Repository Sync (`POST /api/v1/presentations/github-sync`):
+  - Admin authenticated endpoint for importing and synchronizing presentations directly from GitHub repositories.
+  - Validates and parses GitHub repository URLs (`https://github.com/owner/repo`, tree branch URLs, etc.).
+  - Fetches repository archives (tarball `.tar.gz` or `.zip`) using standard `fetch` with branch fallback (`main` -> `master`).
+  - Zero-dependency archive unpacker (`unpackArchive` in `apps/worker/src/zip-parser.ts`): Supports ZIP, GZIP (`new DecompressionStream('gzip')`), and POSIX/USTAR tarball decoding (`parseTarArchive`).
+  - Strips top-level GitHub directory wrapping (`owner-repo-commit/`) and handles user-specified `rootFolder` subdirectories.
+  - Extracts and parses `index.html` via pure `parseRevealDeckHtml`, updates D1 SQLite and R2 private storage.
+  - Increments presentation revision (`bumpRevision`) on re-sync and persists `github_repo_url` and `github_branch` columns.
+- Admin Dashboard Enhancements (`GET /admin`):
+  - Added "Import / Sync from GitHub" card alongside the ZIP uploader with repository URL, branch, subfolder, and title override inputs.
+  - Added GitHub repository badge and one-click "Sync with GitHub" button on presentation cards for instant re-synchronization.
+- Database & Schemas:
+  - Added `github_repo_url` and `github_branch` columns to `presentations` table in `infrastructure/cloudflare/schema.sql` and `infrastructure/cloudflare/migrations/0001_initial.sql`.
+  - Updated `Presentation` interface in `packages/contracts/src/index.ts`.
+  - Documented `POST /api/v1/presentations/github-sync`, `GitHubSyncInput`, and `GitHubSyncResponse` in `apps/worker/src/openapi.ts` and regenerated `docs/openapi.json` (31 paths, 19 schemas verified).
 - Verification & Quality:
   - Clean Architecture verified: `packages/domain` and `packages/application` remain 100% pure (5 files scanned, 0 violations).
-  - All 15 test files and 219/219 tests pass; full `./init.sh` and `pnpm run verify` pass with zero failures and three-layer victory detection.
-  - Code duplication remains at 1.6% (<= 3.0% threshold).
+  - All 15 test files and 221/221 tests pass; full `./init.sh` and `pnpm run verify` pass with zero failures and three-layer victory detection.
+  - Code duplication is 2.0% (<= 3.0% threshold).
 
 ## Changed
-- `packages/contracts/src/index.ts`: Added `'deck-asset'` to `AssetManifestEntry.kind`.
-- `packages/domain/src/slide-parser.ts`: Implemented `parseRevealDeckHtml`.
-- `packages/domain/src/index.ts`: Exported `parseRevealDeckHtml` and `ParseRevealSlidesResult`.
-- `packages/domain/src/__tests__/domain.test.ts`: Added tests for flat, 2D nested vertical slides, and fallback parsing.
-- `apps/worker/src/zip-parser.ts`: Implemented `unzipArchive`, `isZipBuffer`, and `getMimeType`.
-- `apps/worker/src/web-shells.ts`: Added `renderAgoraRevealPluginJs`, `injectAgoraRevealPlugin`, and enhanced Admin console with drag & drop deck upload.
-- `apps/worker/src/index.ts`: Added routes `GET /assets/agora-reveal-plugin.js`, `GET /deck/:presentationId/*`, and `POST /api/v1/presentations/upload`.
-- `apps/worker/src/openapi.ts` & `docs/openapi.json`: Documented `POST /api/v1/presentations/upload`.
-- `tests/integration/worker-api.test.ts`: Added integration tests for ZIP deck ingestion, slide parsing, deck asset serving, script injection, and 404 handling.
+- `packages/contracts/src/index.ts`: Added `githubRepoUrl` and `githubBranch` to `Presentation`.
+- `infrastructure/cloudflare/schema.sql` & `migrations/0001_initial.sql`: Added `github_repo_url` and `github_branch` columns.
+- `apps/worker/src/zip-parser.ts`: Implemented `isGzipBuffer`, `isTarBuffer`, `decompressGzip`, `parseTarArchive`, `parseGitHubUrl`, and `unpackArchive`.
+- `apps/worker/src/web-shells.ts`: Added `renderProjectorDeckPageShell` with floating HUD, reaction stream, poll overlay modal, and keyboard forwarding; added GitHub sync section, GitHub badge, and "Sync with GitHub" action in `renderAdminPageShell`.
+- `apps/worker/src/index.ts`: Added `hasUploadedDeck` check in `/projector/:sessionId`, implemented `POST /api/v1/presentations/github-sync`, and updated D1 queries for GitHub columns.
+- `apps/worker/src/openapi.ts` & `docs/openapi.json`: Documented `POST /api/v1/presentations/github-sync`, `GitHubSyncInput`, and `GitHubSyncResponse`.
+- `tests/integration/worker-api.test.ts`: Added integration tests for hosted projector deck view and GitHub repository sync.
 - `feature_list.json`, `agent-progress.md`, `session-handoff.md`: Updated atomically.
 
 ## Broken or Unverified
 - None. All checks passing.
 
 ## Next Best Step
-- Proceed to Phase 4 of the refinement plan (Slide-scoped attendee reaction heatmaps and real-time projector overlay enhancements).
+- Deploy to Cloudflare edge or staging environment, or proceed with next product capabilities.
 
 ## Reproducer and Verification
 ```bash
 ./init.sh
 pnpm run verify
+pnpm run harness:victory
 ```
