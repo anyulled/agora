@@ -992,3 +992,8 @@ export function batchAggregateReactions(
   }
   return result;
 }
+
+export {
+  parseRevealDeckHtml,
+  type ParseRevealSlidesResult,
+} from './slide-parser.js';

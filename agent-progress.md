@@ -1,5 +1,31 @@
 # Agora Engineering Progress Log
 
+## Session 038 Phase 2 & Phase 3 (ZIP Deck Ingestion, Automatic Slide Parsing, and Deck Asset Serving with Plugin Injection) — 2026-11-09
+- Implemented Phase 2 and Phase 3 of the Agora presentation system:
+  1. Deck Ingestion API (`POST /api/v1/presentations/upload`):
+     - Ingests Reveal.js decks via multipart/form-data, raw ZIP archives (`application/zip`, `application/octet-stream`), raw HTML (`text/html`), or JSON payloads.
+     - Automatically unpacks ZIP entries into memory using standard Web DecompressionStream (`deflate-raw`) without external npm packages.
+     - Persists all deck assets to private R2 bucket (`presentations/:id/:revision/deck/<filename>`) and records manifests in D1.
+  2. Automatic 2D Slide Parser (`packages/domain/src/slide-parser.ts`):
+     - Pure TypeScript parser without DOM/jsdom dependencies, maintaining Clean Architecture purity.
+     - Parses top-level `<section>` horizontal slides and nested `<section>` vertical slides with accurate 2D coordinates `(horizontalIndex, verticalIndex, order)`.
+     - Extracts title from `data-title`, `<h1>`, `<h2>` (or document `<title>`) and stable slide ID from `data-slide-id` or `id`.
+     - Identifies embedded `data-component="audience-qa"` for interactive Q&A slides.
+  3. Deck Asset Serving & Dynamic Plugin Injection (`GET /deck/:presentationId/*`):
+     - Serves presentation assets (CSS, JS, images, fonts) directly from R2 with appropriate MIME types and cache headers.
+     - Automatically injects the Agora synchronization script and RevealAudience plugin before `</body>` in `index.html`.
+     - Serves the RevealAudience browser runtime bundle at `GET /assets/agora-reveal-plugin.js`.
+     - Returns 404 for missing deck assets or non-existent presentations.
+  4. Admin Console Integration (`GET /admin`):
+     - Added Drag & Drop / file selector upload interface for ZIP decks and HTML presentations.
+     - Added "View Deck" buttons on presentation cards and synchronized Presenter/Projector deck links on live session launch.
+  5. OpenAPI 3.1.0 Specification & Documentation:
+     - Documented `POST /api/v1/presentations/upload` in `apps/worker/src/openapi.ts` and regenerated `docs/openapi.json` (30 paths verified).
+  6. Verification & Quality:
+     - Added comprehensive unit and integration tests across domain and worker API suites.
+     - All 15 test files and 219/219 tests pass. Full `./init.sh` and `pnpm run verify` pass with all 3 victory detector layers verified.
+     - Duplication remains at 1.6% (threshold <= 3.0%).
+
 ## Session 037 Phase 1 Production Web Shell (All-in-one Worker deployment) — 2026-11-09
 - Implemented Phase 1 of the refinement plan by adding Worker-served web shells for landing, admin dashboard, and audience companion.
 - Added `apps/worker/src/web-shells.ts` providing self-contained, accessible (WCAG 2.2 AA), lightweight HTML shells for:

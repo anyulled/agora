@@ -1,3 +1,7 @@
+import { execSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import type {
   AudienceQuestion,
   AudienceSafeSessionView,
@@ -9,6 +13,7 @@ import type {
   Presentation,
   PresentationSession,
   ReactionCounts,
+  SlideMetadata,
   WordCloudAggregate,
 } from '@agora/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -2627,5 +2632,233 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(listPollsRes.status).toBe(200);
     const listedPolls = (await listPollsRes.json()) as PollDefinition[];
     expect(listedPolls.length).toBe(3);
+  });
+
+  it('ingests Reveal.js deck archive (ZIP), automatically parses 2D slides, persists to R2, and serves deck with injected plugin (SPEC-001, Phase 2 & 3)', async () => {
+    // 1. Create a sample Reveal.js ZIP archive with index.html and assets
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agora-deck-test-'));
+    try {
+      const deckHtml = `<!doctype html>
+<html>
+  <head>
+    <title>Agora Architecture 2026</title>
+    <link rel="stylesheet" href="css/theme.css">
+  </head>
+  <body>
+    <div class="reveal">
+      <div class="slides">
+        <section data-slide-id="title-slide" data-title="Title Slide">
+          <h1>Welcome to Agora</h1>
+        </section>
+        <section>
+          <section data-slide-id="arch-overview" data-title="Edge Topology">
+            <h2>Cloudflare Workers &amp; Durable Objects</h2>
+          </section>
+          <section data-slide-id="arch-storage" data-title="Persistent Storage">
+            <h2>D1 + Local R2 Bucket</h2>
+          </section>
+        </section>
+        <section data-slide-id="qa-slide" data-component="audience-qa">
+          <h2>Live Audience Q&amp;A</h2>
+        </section>
+      </div>
+    </div>
+  </body>
+</html>`;
+
+      fs.writeFileSync(path.join(tmpDir, 'index.html'), deckHtml, 'utf8');
+      fs.mkdirSync(path.join(tmpDir, 'css'), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpDir, 'css', 'theme.css'),
+        'body { background: #090d16; color: #f8fafc; }',
+        'utf8',
+      );
+      fs.mkdirSync(path.join(tmpDir, 'images'), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpDir, 'images', 'logo.png'),
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      );
+
+      const zipPath = path.join(tmpDir, 'presentation.zip');
+      execSync(`cd "${tmpDir}" && zip -r "${zipPath}" index.html css images`);
+      const zipBytes = fs.readFileSync(zipPath);
+
+      // 2. Upload via POST /api/v1/presentations/upload using multipart/form-data
+      const formData = new FormData();
+      formData.append(
+        'file',
+        new Blob([zipBytes], { type: 'application/zip' }),
+        'presentation.zip',
+      );
+      formData.append('title', 'Distributed Presenter Architecture');
+      formData.append('description', 'Reveal.js 2D deck ingested via ZIP');
+
+      const uploadRes = await app.fetch(
+        new Request('https://api.agora.test/api/v1/presentations/upload', {
+          method: 'POST',
+          headers: {
+            'x-admin-token': adminSecret,
+          },
+          body: formData,
+        }),
+      );
+
+      expect(uploadRes.status).toBe(201);
+      const uploadData = (await uploadRes.json()) as {
+        presentation: Presentation;
+        slides: SlideMetadata[];
+        fileCount: number;
+        deckUrl: string;
+      };
+
+      const presId = uploadData.presentation.id;
+      expect(presId).toBeDefined();
+      expect(uploadData.presentation.title).toBe('Distributed Presenter Architecture');
+      expect(uploadData.presentation.description).toBe('Reveal.js 2D deck ingested via ZIP');
+      expect(uploadData.fileCount).toBeGreaterThanOrEqual(3);
+
+      // Verify automatic slide parser parsed 4 slides (1 flat + 2 vertical + 1 Q&A)
+      expect(uploadData.slides).toHaveLength(4);
+      expect(uploadData.slides[0]).toMatchObject({
+        id: 'title-slide',
+        horizontalIndex: 0,
+        verticalIndex: 0,
+        order: 0,
+        title: 'Title Slide',
+      });
+      expect(uploadData.slides[1]).toMatchObject({
+        id: 'arch-overview',
+        horizontalIndex: 1,
+        verticalIndex: 0,
+        order: 1,
+        title: 'Edge Topology',
+      });
+      expect(uploadData.slides[2]).toMatchObject({
+        id: 'arch-storage',
+        horizontalIndex: 1,
+        verticalIndex: 1,
+        order: 2,
+        title: 'Persistent Storage',
+      });
+      expect(uploadData.slides[3]).toMatchObject({
+        id: 'qa-slide',
+        horizontalIndex: 2,
+        verticalIndex: 0,
+        order: 3,
+        title: 'Live Audience Q&A',
+        isQaSlide: true,
+      });
+
+      // 3. Verify GET /deck/:presentationId/index.html serves index.html with injected script
+      const indexRes = await app.fetch(
+        new Request(`https://api.agora.test/deck/${presId}/index.html`),
+      );
+      expect(indexRes.status).toBe(200);
+      expect(indexRes.headers.get('content-type')).toContain('text/html');
+      const indexText = await indexRes.text();
+      expect(indexText).toContain('Welcome to Agora');
+      expect(indexText).toContain('/assets/agora-reveal-plugin.js');
+      expect(indexText).toContain('AgoraRevealSync');
+
+      // 4. Verify GET /deck/:presentationId (root without trailing path) defaults to index.html with injected script
+      const rootDeckRes = await app.fetch(new Request(`https://api.agora.test/deck/${presId}`));
+      expect(rootDeckRes.status).toBe(200);
+      const rootDeckText = await rootDeckRes.text();
+      expect(rootDeckText).toContain('/assets/agora-reveal-plugin.js');
+
+      // 5. Verify static assets served with accurate MIME types
+      const cssRes = await app.fetch(
+        new Request(`https://api.agora.test/deck/${presId}/css/theme.css`),
+      );
+      expect(cssRes.status).toBe(200);
+      expect(cssRes.headers.get('content-type')).toContain('text/css');
+      const cssContent = await cssRes.text();
+      expect(cssContent).toContain('#090d16');
+
+      const imgRes = await app.fetch(
+        new Request(`https://api.agora.test/deck/${presId}/images/logo.png`),
+      );
+      expect(imgRes.status).toBe(200);
+      expect(imgRes.headers.get('content-type')).toContain('image/png');
+
+      // 6. Verify non-existent deck asset returns 404
+      const missingAssetRes = await app.fetch(
+        new Request(`https://api.agora.test/deck/${presId}/not-found.js`),
+      );
+      expect(missingAssetRes.status).toBe(404);
+
+      // 7. Verify non-existent presentation returns 404
+      const missingPresRes = await app.fetch(
+        new Request('https://api.agora.test/deck/pres-does-not-exist/index.html'),
+      );
+      expect(missingPresRes.status).toBe(404);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('ingests standalone HTML deck, extracts title from document, and serves Reveal plugin bundle', async () => {
+    // 1. Upload standalone HTML file via raw POST
+    const htmlDeck = `<!doctype html>
+<html>
+  <head><title>Standalone Lightning Talk</title></head>
+  <body>
+    <div class="reveal"><div class="slides">
+      <section data-slide-id="intro"><h2>Opening Remarks</h2></section>
+      <section data-slide-id="demo"><h2>Live Demonstration</h2></section>
+    </div></div>
+  </body>
+</html>`;
+
+    const uploadRes = await app.fetch(
+      new Request('https://api.agora.test/api/v1/presentations/upload', {
+        method: 'POST',
+        headers: {
+          'x-admin-token': adminSecret,
+          'Content-Type': 'text/html; charset=utf-8',
+        },
+        body: htmlDeck,
+      }),
+    );
+
+    expect(uploadRes.status).toBe(201);
+    const result = (await uploadRes.json()) as {
+      presentation: Presentation;
+      slides: SlideMetadata[];
+    };
+    expect(result.presentation.title).toBe('Standalone Lightning Talk');
+    expect(result.slides).toHaveLength(2);
+    expect(result.slides[0]?.title).toBe('Opening Remarks');
+    expect(result.slides[1]?.title).toBe('Live Demonstration');
+
+    // 2. Verify GET /assets/agora-reveal-plugin.js
+    const pluginRes = await app.fetch(
+      new Request('https://api.agora.test/assets/agora-reveal-plugin.js'),
+    );
+    expect(pluginRes.status).toBe(200);
+    expect(pluginRes.headers.get('content-type')).toContain('application/javascript');
+    const pluginCode = await pluginRes.text();
+    expect(pluginCode).toContain('RevealAudience');
+    expect(pluginCode).toContain('AgoraRevealSync');
+
+    // 3. Unauthorized upload rejected with 401
+    const unauthRes = await app.fetch(
+      new Request('https://api.agora.test/api/v1/presentations/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/html' },
+        body: '<html></html>',
+      }),
+    );
+    expect(unauthRes.status).toBe(401);
+
+    // 4. Empty body rejected with 400
+    const emptyRes = await app.fetch(
+      new Request('https://api.agora.test/api/v1/presentations/upload', {
+        method: 'POST',
+        headers: { 'x-admin-token': adminSecret, 'Content-Type': 'application/zip' },
+        body: new Uint8Array(0),
+      }),
+    );
+    expect(emptyRes.status).toBe(400);
   });
 });

@@ -33,6 +33,7 @@ import {
   navigatePresenterSlide,
   navigateSoloMode,
   normalizeWordCloudTerm,
+  parseRevealDeckHtml,
   recordPollVote,
   sanitizeAndValidateQuestion,
   sortQuestions,
@@ -881,6 +882,140 @@ describe('Domain Logic — SPEC-001 through SPEC-024', () => {
 
       // After windowMs (1000ms), bucket purges
       expect(limiter.consume(participantId, t0 + 1050)).toBe(true);
+    });
+  });
+
+  describe('Automatic Slide Parser (parseRevealDeckHtml)', () => {
+    it('parses flat Reveal.js deck with headings and data attributes', () => {
+      const html = `
+        <!doctype html>
+        <html>
+          <head><title>Cloudflare Architecture</title></head>
+          <body>
+            <div class="reveal"><div class="slides">
+              <section data-slide-id="intro" data-title="System Overview">
+                <h1>Welcome to Agora</h1>
+              </section>
+              <section id="features">
+                <h2>Platform Features</h2>
+                <p>Pure domain Clean Architecture</p>
+              </section>
+              <section data-component="audience-qa">
+                <h2>Live Q&amp;A</h2>
+              </section>
+            </div></div>
+          </body>
+        </html>
+      `;
+
+      const result = parseRevealDeckHtml(html, 'pres-1');
+      expect(result.title).toBe('Cloudflare Architecture');
+      expect(result.slides).toHaveLength(3);
+
+      expect(result.slides[0]).toEqual({
+        id: 'intro',
+        presentationId: 'pres-1',
+        title: 'System Overview',
+        horizontalIndex: 0,
+        verticalIndex: 0,
+        order: 0,
+        isQaSlide: undefined,
+      });
+
+      expect(result.slides[1]).toEqual({
+        id: 'features',
+        presentationId: 'pres-1',
+        title: 'Platform Features',
+        horizontalIndex: 1,
+        verticalIndex: 0,
+        order: 1,
+        isQaSlide: undefined,
+      });
+
+      expect(result.slides[2]).toEqual({
+        id: 'slide-3',
+        presentationId: 'pres-1',
+        title: 'Live Q&A',
+        horizontalIndex: 2,
+        verticalIndex: 0,
+        order: 2,
+        isQaSlide: true,
+      });
+    });
+
+    it('parses 2D vertical nested Reveal.js slides with accurate coordinates', () => {
+      const html = `
+        <div class="slides">
+          <section data-slide-id="intro">
+            <h1>Opening</h1>
+          </section>
+          <section>
+            <section data-slide-id="deep-dive-1" data-title="Deep Dive: Part 1">
+              <h2>Architecture Details</h2>
+            </section>
+            <section data-slide-id="deep-dive-2">
+              <h2>Benchmarks &amp; Scale</h2>
+            </section>
+          </section>
+          <section data-slide-id="outro">
+            <h1>Thank You</h1>
+          </section>
+        </div>
+      `;
+
+      const result = parseRevealDeckHtml(html, 'p-2d');
+      expect(result.title).toBe('Opening');
+      expect(result.slides).toHaveLength(4);
+
+      // (0, 0)
+      expect(result.slides[0]).toMatchObject({
+        id: 'intro',
+        horizontalIndex: 0,
+        verticalIndex: 0,
+        order: 0,
+        title: 'Opening',
+      });
+
+      // (1, 0)
+      expect(result.slides[1]).toMatchObject({
+        id: 'deep-dive-1',
+        horizontalIndex: 1,
+        verticalIndex: 0,
+        order: 1,
+        title: 'Deep Dive: Part 1',
+      });
+
+      // (1, 1)
+      expect(result.slides[2]).toMatchObject({
+        id: 'deep-dive-2',
+        horizontalIndex: 1,
+        verticalIndex: 1,
+        order: 2,
+        title: 'Benchmarks & Scale',
+      });
+
+      // (2, 0)
+      expect(result.slides[3]).toMatchObject({
+        id: 'outro',
+        horizontalIndex: 2,
+        verticalIndex: 0,
+        order: 3,
+        title: 'Thank You',
+      });
+    });
+
+    it('falls back to default slide when no section elements are present', () => {
+      const result = parseRevealDeckHtml(
+        '<html><body><p>No slides here</p></body></html>',
+        'empty-p',
+      );
+      expect(result.slides).toHaveLength(1);
+      expect(result.slides[0]).toMatchObject({
+        id: 'slide-1',
+        horizontalIndex: 0,
+        verticalIndex: 0,
+        order: 0,
+      });
     });
   });
 });

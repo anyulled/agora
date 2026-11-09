@@ -157,6 +157,70 @@
         }
       }
     },
+    "/api/v1/presentations/upload": {
+      "post": {
+        "tags": ["Presentations"],
+        "operationId": "uploadPresentationDeck",
+        "summary": "Upload Reveal.js presentation archive (ZIP) or standalone HTML deck",
+        "security": [
+          {
+            "AdminBearerAuth": []
+          },
+          {
+            "AdminHeaderToken": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Uploaded presentation with parsed slides",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "presentation": {
+                      "$ref": "#/components/schemas/Presentation"
+                    },
+                    "slides": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SlideMetadata"
+                      }
+                    },
+                    "fileCount": {
+                      "type": "integer"
+                    },
+                    "deckUrl": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid upload or corrupted archive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/presentations/{id}": {
       "parameters": [
         {

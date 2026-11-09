@@ -1,6 +1,6 @@
 {
   "project": "agora",
-  "last_updated": "2026-11-09T13:06:00.000Z",
+  "last_updated": "2026-11-09T13:28:00.000Z",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
@@ -30,9 +30,16 @@
         {
           "type": "unit_test",
           "target": "packages/domain/src/__tests__/domain.test.ts",
-          "timestamp": "2026-10-19T00:06:34Z",
+          "timestamp": "2026-11-09T13:28:00Z",
           "result": "passed",
-          "assertions": 28
+          "assertions": 41
+        },
+        {
+          "type": "integration_test",
+          "target": "tests/integration/worker-api.test.ts",
+          "timestamp": "2026-11-09T13:28:00Z",
+          "result": "passed",
+          "assertions": 18
         },
         {
           "type": "integration_test",
@@ -48,7 +55,7 @@
           "result": "passed"
         }
       ],
-      "notes": "Includes D1 SQLite persistence, slide_metadata view, deterministic SHA-256 revision hashing, PUT/PATCH CRUD, and R2/D1 stale asset invalidation."
+      "notes": "Includes D1 SQLite persistence, slide_metadata view, deterministic SHA-256 revision hashing, PUT/PATCH CRUD, R2/D1 stale asset invalidation, ZIP deck ingestion, automatic 2D slide parsing, and deck asset serving with RevealAudience plugin injection."
     },
     {
       "id": "SPEC-002",
