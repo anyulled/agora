@@ -3157,4 +3157,385 @@ describe('Worker HTTP API Integration Tests', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('ingests presentation.html ZIP decks and normalizes to /deck/:id/index.html', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agora-pres-html-zip-'));
+    try {
+      const deckDir = path.join(tmpDir, 'my-deck');
+      fs.mkdirSync(deckDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(deckDir, 'presentation.html'),
+        `<!doctype html><html><head><title>Deck Demo</title></head><body>
+          <div class="reveal"><div class="slides">
+            <section data-slide-id="s1"><h1>Opening</h1></section>
+            <section data-slide-id="s2"><h2>Architecture</h2></section>
+          </div></div>
+        </body></html>`,
+      );
+      fs.writeFileSync(path.join(deckDir, 'styles.css'), 'body { color: #fff; }');
+      const zipPath = path.join(tmpDir, 'deck.zip');
+      execSync(`zip -r "${zipPath}" .`, { cwd: deckDir });
+      const zipBytes = fs.readFileSync(zipPath);
+
+      const formData = new FormData();
+      formData.append('file', new Blob([zipBytes], { type: 'application/zip' }), 'deck.zip');
+      const uploadRes = await app.fetch(
+        new Request('https://api.agora.test/api/v1/presentations/upload', {
+          method: 'POST',
+          headers: { 'x-admin-token': adminSecret },
+          body: formData,
+        }),
+      );
+      expect(uploadRes.status).toBe(201);
+      const uploaded = (await uploadRes.json()) as {
+        presentation: Presentation;
+        slides: SlideMetadata[];
+        deckUrl: string;
+      };
+      expect(uploaded.presentation.title).toBe('Deck Demo');
+      expect(uploaded.slides).toHaveLength(2);
+
+      const indexRes = await app.fetch(new Request(`https://api.agora.test${uploaded.deckUrl}`));
+      expect(indexRes.status).toBe(200);
+      const html = await indexRes.text();
+      expect(html).toContain('Opening');
+      expect(html).toContain('Agora Reveal.js Audience Synchronization Plugin');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('supports rating scale polls, full word cloud lifecycle, and interactive web shells', async () => {
+    const presRes = await app.fetch(
+      new Request('https://api.agora.test/api/v1/presentations', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          title: 'Interactive Talk',
+          slides: [{ id: 's1', title: 'Intro', horizontalIndex: 0, verticalIndex: 0, order: 0 }],
+          endingSlideId: 's1',
+        }),
+      }),
+    );
+    const pres = (await presRes.json()) as Presentation;
+
+    const sessRes = await app.fetch(
+      new Request(`https://api.agora.test/api/v1/presentations/${pres.id}/sessions`, {
+        method: 'POST',
+        headers: adminHeaders,
+      }),
+    );
+    const session = (await sessRes.json()) as PresentationSession & { presenterToken: string };
+    const presHeaders = {
+      'Content-Type': 'application/json',
+      'x-presenter-token': session.presenterToken,
+    };
+
+    // Rating scale poll auto-generates options 1..5
+    const pollRes = await app.fetch(
+      new Request(`https://api.agora.test/api/v1/sessions/${session.id}/polls`, {
+        method: 'POST',
+        headers: presHeaders,
+        body: JSON.stringify({
+          slideId: 's1',
+          question: 'How useful is this?',
+          type: 'rating',
+          ratingScale: { min: 1, max: 5, minLabel: 'Low', maxLabel: 'High' },
+          status: 'open',
+        }),
+      }),
+    );
+    expect(pollRes.status).toBe(201);
+    const poll = (await pollRes.json()) as PollDefinition;
+    expect(poll.options).toHaveLength(5);
+
+    const p1 = (await (
+      await app.fetch(
+        new Request(`https://api.agora.test/api/v1/sessions/${session.id}/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ displayName: 'A' }),
+        }),
+      )
+    ).json()) as ParticipantIdentity;
+    const p2 = (await (
+      await app.fetch(
+        new Request(`https://api.agora.test/api/v1/sessions/${session.id}/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ displayName: 'B' }),
+        }),
+      )
+    ).json()) as ParticipantIdentity;
+
+    // Reject multi-select on rating poll
+    const multiVote = await app.fetch(
+      new Request(`https://api.agora.test/api/v1/sessions/${session.id}/polls/${poll.id}/vote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-participant-token': p1.token },
+        body: JSON.stringify({ selectedOptionIds: ['4', '5'] }),
+      }),
+    );
+    expect(multiVote.status).toBe(400);
+
+    await app.fetch(
+      new Request(`https://api.agora.test/api/v1/sessions/${session.id}/polls/${poll.id}/vote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-participant-token': p1.token },
+        body: JSON.stringify({ selectedOptionIds: ['5'] }),
+      }),
+    );
+    await app.fetch(
+      new Request(`https://api.agora.test/api/v1/sessions/${session.id}/polls/${poll.id}/vote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-participant-token': p2.token },
+        body: JSON.stringify({ selectedOptionIds: ['3'] }),
+      }),
+    );
+
+    // Unrevealed session view hides averageRating from public attendees
+    const unrevealedView = (await (
+      await app.fetch(new Request(`https://api.agora.test/api/v1/sessions/${session.id}`))
+    ).json()) as AudienceSafeSessionView;
+    expect(unrevealedView.activePolls[0]?.averageRating).toBeUndefined();
+
+    // Reveal returns averageRating = 4
+    const revealRes = await app.fetch(
+      new Request(`https://api.agora.test/api/v1/sessions/${session.id}/polls/${poll.id}/reveal`, {
+        method: 'POST',
+        headers: presHeaders,
+      }),
+    );
+    expect(revealRes.status).toBe(200);
+    const revealed = (await revealRes.json()) as PollResultsSummary;
+    expect(revealed.averageRating).toBe(4);
+
+    // Word cloud lifecycle: create, list, submit, close, reopen, reset
+    const wcRes = await app.fetch(
+      new Request(`https://api.agora.test/api/v1/sessions/${session.id}/wordclouds`, {
+        method: 'POST',
+        headers: presHeaders,
+        body: JSON.stringify({ slideId: 's1', prompt: 'Describe Agora' }),
+      }),
+    );
+    expect(wcRes.status).toBe(201);
+    const wc = (await wcRes.json()) as { id: string };
+
+    const wcListRes = await app.fetch(
+      new Request(`https://api.agora.test/api/v1/sessions/${session.id}/wordclouds`),
+    );
+    expect(wcListRes.status).toBe(200);
+    expect((await wcListRes.json()) as WordCloudAggregate[]).toHaveLength(1);
+
+    const subRes = await app.fetch(
+      new Request(
+        `https://api.agora.test/api/v1/sessions/${session.id}/wordclouds/${wc.id}/submit`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-participant-token': p1.token },
+          body: JSON.stringify({ term: 'Fast!' }),
+        },
+      ),
+    );
+    expect(subRes.status).toBe(200);
+    const subAgg = (await subRes.json()) as WordCloudAggregate;
+    expect(subAgg.prompt).toBe('Describe Agora');
+    expect(subAgg.terms).toEqual([{ term: 'fast', count: 1 }]);
+
+    const closeWcRes = await app.fetch(
+      new Request(
+        `https://api.agora.test/api/v1/sessions/${session.id}/wordclouds/${wc.id}/close`,
+        {
+          method: 'POST',
+          headers: presHeaders,
+        },
+      ),
+    );
+    expect(closeWcRes.status).toBe(200);
+
+    const closedSubRes = await app.fetch(
+      new Request(
+        `https://api.agora.test/api/v1/sessions/${session.id}/wordclouds/${wc.id}/submit`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-participant-token': p2.token },
+          body: JSON.stringify({ term: 'Live' }),
+        },
+      ),
+    );
+    expect(closedSubRes.status).toBe(400);
+
+    await app.fetch(
+      new Request(`https://api.agora.test/api/v1/sessions/${session.id}/wordclouds/${wc.id}/open`, {
+        method: 'POST',
+        headers: presHeaders,
+      }),
+    );
+    const resetRes = await app.fetch(
+      new Request(
+        `https://api.agora.test/api/v1/sessions/${session.id}/wordclouds/${wc.id}/reset`,
+        {
+          method: 'POST',
+          headers: presHeaders,
+        },
+      ),
+    );
+    expect(resetRes.status).toBe(200);
+    const resetAgg = (await resetRes.json()) as WordCloudAggregate;
+    expect(resetAgg.totalSubmissions).toBe(0);
+    expect(resetAgg.terms).toEqual([]);
+
+    // Verify web shells include word cloud, rating scale, and Q&A controls
+    const audHtml = await (
+      await app.fetch(new Request(`https://api.agora.test/audience/${session.id}`))
+    ).text();
+    expect(audHtml).toContain('wordcloud-section');
+    expect(audHtml).toContain('rating-scale-row');
+
+    const presHtml = await (
+      await app.fetch(
+        new Request(
+          `https://api.agora.test/presenter/${session.id}?token=${encodeURIComponent(session.presenterToken)}`,
+        ),
+      )
+    ).text();
+    expect(presHtml).toContain('presenter-interactions-panel');
+    expect(presHtml).toContain('pres-wc-form');
+  });
+
+  it('supports built-in 2D (4-direction) Reveal.js studio editor, image uploads, and revision carry-forward', async () => {
+    const presRes = await app.fetch(
+      new Request('https://api.agora.test/api/v1/presentations', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ title: 'Studio 2D Deck' }),
+      }),
+    );
+    expect(presRes.status).toBe(201);
+    const pres = (await presRes.json()) as Presentation;
+
+    // 1. Studio page shell
+    const editorPageRes = await app.fetch(
+      new Request(`https://api.agora.test/admin/editor/${pres.id}`),
+    );
+    expect(editorPageRes.status).toBe(200);
+    const editorPageHtml = await editorPageRes.text();
+    expect(editorPageHtml).toContain('2D Slide Grid (4-Direction)');
+    expect(editorPageHtml).toContain('deck-preview-frame');
+
+    const missingEditorPage = await app.fetch(
+      new Request('https://api.agora.test/admin/editor/missing-id'),
+    );
+    expect(missingEditorPage.status).toBe(404);
+
+    // 2. Load default 2D editor document
+    const getEditorRes = await app.fetch(
+      new Request(`https://api.agora.test/api/v1/presentations/${pres.id}/editor`, {
+        headers: adminHeaders,
+      }),
+    );
+    expect(getEditorRes.status).toBe(200);
+    const initialEditor = (await getEditorRes.json()) as {
+      document: {
+        title: string;
+        theme: string;
+        slides: Array<{ horizontalIndex: number; verticalIndex: number }>;
+      };
+    };
+    expect(initialEditor.document.slides.length).toBeGreaterThanOrEqual(4);
+    expect(initialEditor.document.slides.some((s) => s.verticalIndex > 0)).toBe(true);
+
+    // 3. Upload a slide image
+    const pngBase64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString(
+      'base64',
+    );
+    const imgRes = await app.fetch(
+      new Request(`https://api.agora.test/api/v1/presentations/${pres.id}/deck-assets`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          filename: 'diagram.png',
+          contentType: 'image/png',
+          base64: pngBase64,
+        }),
+      }),
+    );
+    expect(imgRes.status).toBe(201);
+    const imgData = (await imgRes.json()) as { relativePath: string; url: string };
+    expect(imgData.relativePath).toMatch(/^images\/.*diagram\.png$/);
+
+    // 4. Save compiled 2D Reveal.js deck referencing the uploaded image
+    const saveRes = await app.fetch(
+      new Request(`https://api.agora.test/api/v1/presentations/${pres.id}/editor`, {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          title: 'Studio 2D Deck v2',
+          theme: 'dracula',
+          transition: 'fade',
+          slides: [
+            {
+              id: 'cover',
+              title: 'Cover',
+              horizontalIndex: 0,
+              verticalIndex: 0,
+              format: 'markdown',
+              content: `# Cover\n\n![Diagram](${imgData.relativePath})`,
+              notes: 'Welcome note',
+            },
+            {
+              id: 'topic-a',
+              title: 'Topic A',
+              horizontalIndex: 1,
+              verticalIndex: 0,
+              format: 'markdown',
+              content: '## Topic A',
+            },
+            {
+              id: 'topic-a-sub',
+              title: 'Topic A Deep Dive',
+              horizontalIndex: 1,
+              verticalIndex: 1,
+              format: 'html',
+              content: '<h3>Deep Dive</h3>',
+            },
+            {
+              id: 'qa-end',
+              title: 'Q&A',
+              horizontalIndex: 2,
+              verticalIndex: 0,
+              format: 'markdown',
+              content: '## Ask Questions',
+              isQaSlide: true,
+            },
+          ],
+        }),
+      }),
+    );
+    expect(saveRes.status).toBe(200);
+    const saved = (await saveRes.json()) as {
+      presentation: Presentation;
+      slides: SlideMetadata[];
+      deckUrl: string;
+    };
+    expect(saved.presentation.revision).toBe('rev-2');
+    expect(saved.slides).toHaveLength(4);
+    expect(saved.slides[2]).toMatchObject({
+      id: 'topic-a-sub',
+      horizontalIndex: 1,
+      verticalIndex: 1,
+    });
+    expect(saved.slides[3]?.isQaSlide).toBe(true);
+
+    // 5. Verify compiled deck HTML and carried-forward image are served on /deck/:id/*
+    const deckHtmlRes = await app.fetch(new Request(`https://api.agora.test${saved.deckUrl}`));
+    expect(deckHtmlRes.status).toBe(200);
+    const deckHtml = await deckHtmlRes.text();
+    expect(deckHtml).toContain('/dist/theme/dracula.css');
+    expect(deckHtml).toContain('Agora Reveal.js Audience Synchronization Plugin');
+
+    const servedImgRes = await app.fetch(new Request(`https://api.agora.test${imgData.url}`));
+    expect(servedImgRes.status).toBe(200);
+    expect(servedImgRes.headers.get('content-type')).toBe('image/png');
+  });
 });

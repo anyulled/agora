@@ -3,7 +3,13 @@ export type SessionStatus = 'scheduled' | 'live' | 'completed';
 export type QuestionStatus = 'pending' | 'answered' | 'dismissed';
 export type AudienceMode = 'follow' | 'solo';
 export type Reaction = '👍' | '🤔' | '❤️' | '😴';
-export type PollType = 'single' | 'multiple' | 'binary' | 'single-choice' | 'multiple-choice';
+export type PollType =
+  | 'single'
+  | 'multiple'
+  | 'binary'
+  | 'single-choice'
+  | 'multiple-choice'
+  | 'rating';
 export type PollStatus = 'draft' | 'open' | 'closed' | 'revealed';
 export type WordCloudStatus = 'draft' | 'open' | 'closed';
 export type ActorRole = 'admin' | 'presenter' | 'attendee';
@@ -151,6 +157,51 @@ export interface SlideMetadata {
   isQaSlide?: boolean;
 }
 
+export const REVEAL_THEMES = [
+  'black',
+  'white',
+  'league',
+  'beige',
+  'night',
+  'serif',
+  'simple',
+  'solarized',
+  'moon',
+  'dracula',
+  'sky',
+  'blood',
+] as const;
+
+export type RevealTheme = (typeof REVEAL_THEMES)[number];
+
+export const REVEAL_TRANSITIONS = ['slide', 'fade', 'convex', 'concave', 'zoom', 'none'] as const;
+
+export type RevealTransition = (typeof REVEAL_TRANSITIONS)[number];
+
+export type EditorSlideFormat = 'markdown' | 'html';
+
+export interface EditorSlide {
+  id: string;
+  title: string;
+  horizontalIndex: number;
+  verticalIndex: number;
+  format: EditorSlideFormat;
+  content: string;
+  notes?: string;
+  backgroundColor?: string;
+  backgroundImage?: string;
+  transition?: RevealTransition;
+  isQaSlide?: boolean;
+}
+
+export interface DeckDocument {
+  title: string;
+  theme: RevealTheme;
+  transition: RevealTransition;
+  customCss?: string;
+  slides: EditorSlide[];
+}
+
 export interface AssetManifestEntry {
   assetId: string;
   presentationId: string;
@@ -222,6 +273,13 @@ export interface QuestionUpvotedPayload {
   userUpvoted: boolean;
 }
 
+export interface RatingScaleConfig {
+  min: number;
+  max: number;
+  minLabel?: string;
+  maxLabel?: string;
+}
+
 export interface PollOption {
   id: string;
   label: string;
@@ -235,6 +293,7 @@ export interface PollDefinition {
   question: string;
   type: PollType;
   options: PollOption[];
+  ratingScale?: RatingScaleConfig;
   status: PollStatus;
   resultsRevealed: boolean;
 }
@@ -245,6 +304,7 @@ export interface SlidePoll {
   type: PollType;
   question: string;
   options: Array<{ id: string; label?: string; text?: string }>;
+  ratingScale?: RatingScaleConfig;
   status: PollStatus;
   sessionId?: string;
 }
@@ -265,6 +325,8 @@ export interface PollResultsSummary {
   question?: string;
   type?: PollType;
   options?: PollOption[];
+  ratingScale?: RatingScaleConfig;
+  averageRating?: number;
 }
 
 export interface PollOpenedPayload {
@@ -273,6 +335,7 @@ export interface PollOpenedPayload {
   question: string;
   options: PollOption[];
   type: PollType;
+  ratingScale?: RatingScaleConfig;
   status?: PollStatus;
   resultsRevealed?: boolean;
 }
@@ -337,6 +400,7 @@ export interface WordCloudTerm {
 export interface WordCloudAggregate {
   promptId: string;
   slideId: string;
+  prompt?: string;
   status: WordCloudStatus;
   totalSubmissions: number;
   terms: WordCloudTerm[];

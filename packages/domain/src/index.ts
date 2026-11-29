@@ -5,11 +5,13 @@ import type {
   NavigationRule,
   NavigationSuggestion,
   PollDefinition,
+  PollOption,
   PollResultsSummary,
   Presentation,
   PresentationBranding,
   PresentationSession,
   PresentationStatus,
+  RatingScaleConfig,
   Reaction,
   ReactionCounts,
   SlideMetadata,
@@ -768,7 +770,10 @@ export function recordPollVote(
   }
 
   const isSingleOrBinary =
-    poll.type === 'single' || poll.type === 'single-choice' || poll.type === 'binary';
+    poll.type === 'single' ||
+    poll.type === 'single-choice' ||
+    poll.type === 'binary' ||
+    poll.type === 'rating';
   if (isSingleOrBinary && selectedOptionIds.length !== 1) {
     throw new Error(`Poll type '${poll.type}' requires exactly one selection`);
   }
@@ -778,6 +783,64 @@ export function recordPollVote(
     optionIds: [...selectedOptionIds],
     votedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Generates discrete rating scale options and normalized config (defaults to 1..5).
+ */
+export function buildRatingPollOptions(scale?: Partial<RatingScaleConfig>): {
+  options: PollOption[];
+  ratingScale: RatingScaleConfig;
+} {
+  const min = scale?.min ?? 1;
+  const max = scale?.max ?? 5;
+  if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max <= min || max - min > 9) {
+    throw new Error(
+      'Rating scale requires integer bounds with 0 <= min < max and at most 10 steps',
+    );
+  }
+
+  const minLabel = scale?.minLabel?.trim() || undefined;
+  const maxLabel = scale?.maxLabel?.trim() || undefined;
+  const options: PollOption[] = [];
+  for (let value = min; value <= max; value++) {
+    let label = String(value);
+    if (value === min && minLabel) {
+      label = `${value} — ${minLabel}`;
+    } else if (value === max && maxLabel) {
+      label = `${value} — ${maxLabel}`;
+    }
+    options.push({ id: String(value), label });
+  }
+
+  return {
+    options,
+    ratingScale: { min, max, minLabel, maxLabel },
+  };
+}
+
+/**
+ * Computes the weighted arithmetic mean rating for a rating-scale poll.
+ */
+export function computeRatingAverage(
+  countsByOptionId: Record<string, number>,
+  options: PollOption[],
+): number | undefined {
+  let weightedSum = 0;
+  let totalCount = 0;
+
+  for (const opt of options) {
+    const numericValue = Number(opt.id);
+    if (!Number.isFinite(numericValue)) continue;
+    const count = countsByOptionId[opt.id] ?? 0;
+    if (count > 0) {
+      weightedSum += numericValue * count;
+      totalCount += count;
+    }
+  }
+
+  if (totalCount === 0) return undefined;
+  return Math.round((weightedSum / totalCount) * 100) / 100;
 }
 
 /**
@@ -867,6 +930,7 @@ export function aggregateWordCloudSubmissions(
   return {
     promptId: prompt.id,
     slideId: prompt.slideId,
+    prompt: prompt.prompt,
     status: prompt.status,
     totalSubmissions,
     terms,
@@ -997,3 +1061,12 @@ export {
   parseRevealDeckHtml,
   type ParseRevealSlidesResult,
 } from './slide-parser.js';
+
+export {
+  compileDeckToRevealHtml,
+  createDefaultDeckDocument,
+  extractDeckDocumentFromHtml,
+  isValidRevealTheme,
+  isValidRevealTransition,
+  normalizeDeckSlides,
+} from './deck-editor.js';

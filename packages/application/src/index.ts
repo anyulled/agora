@@ -28,9 +28,11 @@ import {
   RateLimiter,
   type RateLimiterOptions,
   aggregateWordCloudSubmissions,
+  buildRatingPollOptions,
   canDownloadFullPdf,
   canDownloadSlidePng,
   completeSession as completeDomainSession,
+  computeRatingAverage,
   createLiveSession as createDomainLiveSession,
   createPresentation as createDomainPresentation,
   duplicatePresentation as duplicateDomainPresentation,
@@ -85,6 +87,7 @@ export interface IInteractionRepository {
   getWordCloudPromptsBySession(sessionId: string): WordCloudPrompt[];
   saveWordCloudSubmission(promptId: string, participantId: string, rawTerm: string): void;
   getWordCloudSubmissions(promptId: string): string[];
+  clearWordCloudSubmissions?(promptId: string): void;
 }
 
 export interface RegisterAssetOptions {
@@ -361,6 +364,10 @@ export class InMemoryInteractionRepository implements IInteractionRepository {
   getWordCloudSubmissions(promptId: string): string[] {
     const list = this.wordCloudSubmissions.get(promptId);
     return list ? [...list] : [];
+  }
+
+  clearWordCloudSubmissions(promptId: string): void {
+    this.wordCloudSubmissions.delete(promptId);
   }
 }
 
@@ -911,8 +918,18 @@ export class AgoraPlatformService {
       throw new Error('Unauthorized: only presenter or admin may create polls');
     }
 
+    let resolvedOptions = pollInput.options;
+    let resolvedScale = pollInput.ratingScale;
+    if (pollInput.type === 'rating' && (!resolvedOptions || resolvedOptions.length === 0)) {
+      const built = buildRatingPollOptions(pollInput.ratingScale);
+      resolvedOptions = built.options;
+      resolvedScale = built.ratingScale;
+    }
+
     const poll: PollDefinition = {
       ...pollInput,
+      options: resolvedOptions,
+      ratingScale: resolvedScale,
       sessionId,
       status: 'draft',
       resultsRevealed: false,
@@ -998,6 +1015,9 @@ export class AgoraPlatformService {
       question: poll.question,
       type: poll.type,
       options: poll.options,
+      ratingScale: poll.ratingScale,
+      averageRating:
+        poll.type === 'rating' ? computeRatingAverage(countsByOptionId, poll.options) : undefined,
     };
   }
 
@@ -1089,9 +1109,14 @@ export class AgoraPlatformService {
     return prompt;
   }
 
-  openWordCloud(sessionId: string, promptId: string, actorRole: ActorRole): WordCloudPrompt {
+  private updateWordCloudStatus(
+    sessionId: string,
+    promptId: string,
+    status: 'open' | 'closed',
+    actorRole: ActorRole,
+  ): WordCloudPrompt {
     if (actorRole === 'attendee') {
-      throw new Error('Unauthorized: only presenter or admin may open word clouds');
+      throw new Error(`Unauthorized: only presenter or admin may ${status} word clouds`);
     }
 
     const prompt = this.interactionRepo.getWordCloudPrompt(promptId);
@@ -1099,14 +1124,28 @@ export class AgoraPlatformService {
       throw new Error(`Word cloud prompt '${promptId}' not found in session`);
     }
 
-    const opened: WordCloudPrompt = { ...prompt, status: 'open' };
-    this.interactionRepo.saveWordCloudPrompt(opened);
-    return opened;
+    const updated: WordCloudPrompt = { ...prompt, status };
+    this.interactionRepo.saveWordCloudPrompt(updated);
+    const submissions = this.interactionRepo.getWordCloudSubmissions(promptId);
+    this.emitEvent(
+      'wordcloud.updated',
+      sessionId,
+      aggregateWordCloudSubmissions(updated, submissions),
+    );
+    return updated;
+  }
+
+  openWordCloud(sessionId: string, promptId: string, actorRole: ActorRole): WordCloudPrompt {
+    return this.updateWordCloudStatus(sessionId, promptId, 'open', actorRole);
   }
 
   closeWordCloud(sessionId: string, promptId: string, actorRole: ActorRole): WordCloudPrompt {
+    return this.updateWordCloudStatus(sessionId, promptId, 'closed', actorRole);
+  }
+
+  resetWordCloud(sessionId: string, promptId: string, actorRole: ActorRole): WordCloudAggregate {
     if (actorRole === 'attendee') {
-      throw new Error('Unauthorized: only presenter or admin may close word clouds');
+      throw new Error('Unauthorized: only presenter or admin may reset word clouds');
     }
 
     const prompt = this.interactionRepo.getWordCloudPrompt(promptId);
@@ -1114,9 +1153,10 @@ export class AgoraPlatformService {
       throw new Error(`Word cloud prompt '${promptId}' not found in session`);
     }
 
-    const closed: WordCloudPrompt = { ...prompt, status: 'closed' };
-    this.interactionRepo.saveWordCloudPrompt(closed);
-    return closed;
+    this.interactionRepo.clearWordCloudSubmissions?.(promptId);
+    const aggregate = aggregateWordCloudSubmissions(prompt, []);
+    this.emitEvent('wordcloud.updated', sessionId, aggregate);
+    return aggregate;
   }
 
   submitWordCloudTerm(

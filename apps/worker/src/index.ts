@@ -4,6 +4,8 @@ import {
   type AssetManifestEntry,
   type AudienceQuestion,
   type AudienceSafeSessionView,
+  type DeckDocument,
+  type EditorSlide,
   type NavigationRule,
   type ParticipantIdentity,
   type PollDefinition,
@@ -15,21 +17,33 @@ import {
   type PresentationBranding,
   type PresentationRevisionStatus,
   type PresentationSession,
+  type RatingScaleConfig,
   type Reaction,
   type ReactionCounts,
   type ReactionSummaryPayload,
   type RealtimeEvent,
   type RealtimeEventType,
+  type RevealTheme,
+  type RevealTransition,
   type SlideMetadata,
   type WordCloudAggregate,
   type WordCloudPrompt,
+  type WordCloudStatus,
 } from '@agora/contracts';
 import {
+  buildRatingPollOptions,
   bumpRevision,
+  compileDeckToRevealHtml,
   computePresentationRevisionHash,
+  computeRatingAverage,
   createAudienceQuestion,
+  createDefaultDeckDocument,
   evaluateAdaptiveNavigationRules,
+  extractDeckDocumentFromHtml,
   isSlideRevealed,
+  isValidRevealTheme,
+  isValidRevealTransition,
+  normalizeDeckSlides,
   parseRevealDeckHtml,
   sha256Hex,
   sortQuestions,
@@ -47,6 +61,7 @@ import type {
   LocalDurableObjectState,
   LocalR2Bucket,
 } from './cloudflare-emulator';
+import { renderDeckEditorPageShell } from './editor-shell';
 import { AGORA_OPENAPI_SPEC, renderOpenApiDocsHtml } from './openapi';
 import {
   injectAgoraRevealPlugin,
@@ -60,6 +75,7 @@ import {
   getMimeType,
   isZipBuffer,
   parseGitHubUrl,
+  resolveDeckEntryAndNormalize,
   unpackArchive,
   unzipArchive,
   type ZipEntry,
@@ -903,6 +919,41 @@ function renderPresenterPageShell(sessionId: string): string {
         background: rgba(127, 29, 29, 0.3);
         color: #fecaca;
       }
+      .interactions-grid {
+        margin-top: 1rem;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 1rem;
+      }
+      .interaction-card {
+        border: 1px solid var(--color-border);
+        border-radius: 18px;
+        background: rgba(19, 27, 46, 0.92);
+        padding: 1.15rem;
+        display: grid;
+        gap: 0.75rem;
+        align-content: start;
+      }
+      .interaction-card h2, .interaction-card h3 { margin: 0; font-size: 1.05rem; }
+      .interaction-card input, .interaction-card select, .interaction-card textarea {
+        width: 100%;
+        padding: 0.55rem 0.7rem;
+        border-radius: 8px;
+        border: 1px solid var(--color-border);
+        background: #090d16;
+        color: var(--color-text);
+        font: inherit;
+      }
+      .interaction-item {
+        padding: 0.7rem;
+        border-radius: 10px;
+        background: rgba(9, 13, 22, 0.72);
+        border: 1px solid rgba(35, 49, 77, 0.8);
+        display: grid;
+        gap: 0.45rem;
+      }
+      .interaction-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+      .interaction-actions button { padding: 0.4rem 0.75rem; font-size: 0.85rem; }
       a { color: #93c5fd; }
       @media (max-width: 1024px) {
         .console-body { grid-template-columns: 1fr; }
@@ -920,6 +971,39 @@ function renderPresenterPageShell(sessionId: string): string {
       </header>
       <main class="page-content">
         <div id="page-root" aria-live="polite"></div>
+        <section id="presenter-interactions-panel" class="interactions-grid" aria-label="Live Audience Interactions">
+          <div class="interaction-card">
+            <h2>Polls &amp; Rating Scales</h2>
+            <form id="pres-poll-form" style="display: grid; gap: 0.5rem;">
+              <input id="pres-poll-question" type="text" placeholder="Poll or rating question..." required />
+              <select id="pres-poll-type">
+                <option value="single-choice">Single Choice</option>
+                <option value="multiple-choice">Multiple Choice</option>
+                <option value="binary">Yes / No</option>
+                <option value="rating">Rating Scale (1–5)</option>
+              </select>
+              <textarea id="pres-poll-options" rows="2" placeholder="Choices (one per line)">Option A&#10;Option B</textarea>
+              <div id="pres-rating-labels" style="display: none; grid-template-columns: 1fr 1fr; gap: 0.45rem;">
+                <input id="pres-rating-min-label" type="text" placeholder="Low label (e.g. Poor)" />
+                <input id="pres-rating-max-label" type="text" placeholder="High label (e.g. Great)" />
+              </div>
+              <button type="submit">Create &amp; Open Poll</button>
+            </form>
+            <div id="pres-polls-list" style="display: grid; gap: 0.5rem;"></div>
+          </div>
+          <div class="interaction-card">
+            <h2>Word Clouds</h2>
+            <form id="pres-wc-form" style="display: flex; gap: 0.5rem;">
+              <input id="pres-wc-prompt" type="text" placeholder="Word cloud prompt..." required style="flex: 1;" />
+              <button type="submit">Launch</button>
+            </form>
+            <div id="pres-wc-list" style="display: grid; gap: 0.5rem;"></div>
+          </div>
+          <div class="interaction-card">
+            <h2>Session Q&amp;A</h2>
+            <div id="pres-qa-list" style="display: grid; gap: 0.5rem;"></div>
+          </div>
+        </section>
         <div id="page-error" class="page-error" hidden></div>
       </main>
     </div>
@@ -978,6 +1062,68 @@ function renderPresenterPageShell(sessionId: string): string {
         return null;
       }
 
+      async function refreshInteractions() {
+        const res = await fetch('/api/v1/sessions/' + encodeURIComponent(sessionId), { headers: getHeaders() });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (!data) return;
+
+        const escHtml = (v) => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+        const pollsEl = document.getElementById('pres-polls-list');
+        const wcEl = document.getElementById('pres-wc-list');
+        const qaEl = document.getElementById('pres-qa-list');
+
+        const polls = data.activePolls || [];
+        pollsEl.innerHTML = polls.length === 0
+          ? '<p class="qa-hint">No polls yet.</p>'
+          : polls.map((p) => {
+              const avg = p.type === 'rating' && typeof p.averageRating === 'number' ? ' · ★ ' + p.averageRating : '';
+              return '<div class="interaction-item">' +
+                '<strong>' + escHtml(p.question) + '</strong>' +
+                '<span class="qa-hint">' + escHtml(p.type) + ' · ' + escHtml(p.status) + ' · ' + (p.totalResponses || 0) + ' votes' + avg + '</span>' +
+                '<div class="interaction-actions">' +
+                  (p.status === 'open'
+                    ? '<button type="button" data-action="poll-close" data-id="' + escHtml(p.pollId) + '">Close</button>'
+                    : '<button type="button" data-action="poll-open" data-id="' + escHtml(p.pollId) + '">Open</button>') +
+                  (!p.resultsRevealed
+                    ? '<button type="button" data-action="poll-reveal" data-id="' + escHtml(p.pollId) + '">Reveal</button>'
+                    : '<span class="qa-hint">Revealed</span>') +
+                '</div>' +
+              '</div>';
+            }).join('');
+
+        const wcs = data.activeWordClouds || [];
+        wcEl.innerHTML = wcs.length === 0
+          ? '<p class="qa-hint">No word clouds yet.</p>'
+          : wcs.map((wc) => {
+              const topTerms = (wc.terms || []).slice(0, 5).map((t) => escHtml(t.term) + ' (' + t.count + ')').join(', ');
+              return '<div class="interaction-item">' +
+                '<strong>' + escHtml(wc.prompt || 'Word Cloud') + '</strong>' +
+                '<span class="qa-hint">' + escHtml(wc.status) + ' · ' + (wc.totalSubmissions || 0) + ' submissions' + (topTerms ? ' — ' + topTerms : '') + '</span>' +
+                '<div class="interaction-actions">' +
+                  (wc.status === 'open'
+                    ? '<button type="button" data-action="wc-close" data-id="' + escHtml(wc.promptId) + '">Close</button>'
+                    : '<button type="button" data-action="wc-open" data-id="' + escHtml(wc.promptId) + '">Open</button>') +
+                  '<button type="button" data-action="wc-reset" data-id="' + escHtml(wc.promptId) + '">Reset</button>' +
+                '</div>' +
+              '</div>';
+            }).join('');
+
+        const qs = data.questions || [];
+        qaEl.innerHTML = qs.length === 0
+          ? '<p class="qa-hint">No questions submitted yet.</p>'
+          : qs.map((q) =>
+              '<div class="interaction-item">' +
+                '<div><strong>' + escHtml(q.content) + '</strong></div>' +
+                '<span class="qa-hint">▲ ' + (q.upvotes || 0) + ' · ' + escHtml(q.participantName || 'Anonymous') + ' · ' + escHtml(q.status) + '</span>' +
+                '<div class="interaction-actions">' +
+                  '<button type="button" class="btn-status" data-action="qa-mark-answered" data-id="' + escHtml(q.id) + '">Answered</button>' +
+                  '<button type="button" class="btn-status" data-action="qa-mark-dismissed" data-id="' + escHtml(q.id) + '">Dismiss</button>' +
+                '</div>' +
+              '</div>'
+            ).join('');
+      }
+
       async function refreshPage() {
         const response = await fetch(getFragmentUrl(), { headers: getHeaders() });
         if (!response.ok) {
@@ -988,6 +1134,7 @@ function renderPresenterPageShell(sessionId: string): string {
         pageState = stateNode ? JSON.parse(stateNode.textContent || 'null') : null;
         clearError();
         setConnectionStatus(true);
+        await refreshInteractions();
       }
 
       async function postJson(path, body) {
@@ -1025,6 +1172,18 @@ function renderPresenterPageShell(sessionId: string): string {
         }
         if (action === 'qa-back') {
           await refreshPage();
+          return;
+        }
+        if (action === 'poll-open' || action === 'poll-close' || action === 'poll-reveal') {
+          const verb = action.replace('poll-', '');
+          await postJson('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/polls/' + encodeURIComponent(id) + '/' + verb, {});
+          await refreshInteractions();
+          return;
+        }
+        if (action === 'wc-open' || action === 'wc-close' || action === 'wc-reset') {
+          const verb = action.replace('wc-', '');
+          await postJson('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/wordclouds/' + encodeURIComponent(id) + '/' + verb, {});
+          await refreshInteractions();
           return;
         }
         const target = findTargetSlide(action);
@@ -1101,6 +1260,56 @@ function renderPresenterPageShell(sessionId: string): string {
         void handleAction(action, '').catch((error) => {
           showError(error instanceof Error ? error.message : String(error));
         });
+      });
+
+      const pollTypeEl = document.getElementById('pres-poll-type');
+      const pollOptsEl = document.getElementById('pres-poll-options');
+      const ratingLabelsEl = document.getElementById('pres-rating-labels');
+      pollTypeEl.addEventListener('change', () => {
+        const t = pollTypeEl.value;
+        pollOptsEl.style.display = t === 'rating' ? 'none' : 'block';
+        ratingLabelsEl.style.display = t === 'rating' ? 'grid' : 'none';
+        if (t === 'binary') pollOptsEl.value = 'Yes\nNo';
+      });
+
+      document.getElementById('pres-poll-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        const slideId = pageState?.viewState?.currentSlide?.id || pageState?.slides?.[0]?.id;
+        const question = document.getElementById('pres-poll-question').value.trim();
+        const type = pollTypeEl.value;
+        if (!slideId || !question) return;
+        const body = { slideId, question, type, status: 'open' };
+        if (type === 'rating') {
+          body.ratingScale = {
+            min: 1,
+            max: 5,
+            minLabel: document.getElementById('pres-rating-min-label').value.trim() || undefined,
+            maxLabel: document.getElementById('pres-rating-max-label').value.trim() || undefined,
+          };
+        } else {
+          const labels = pollOptsEl.value.split('\n').map((s) => s.trim()).filter(Boolean);
+          body.options = labels.map((label, idx) => ({ id: 'opt-' + (idx + 1), label }));
+        }
+        void postJson('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/polls', body)
+          .then(() => {
+            document.getElementById('pres-poll-question').value = '';
+            return refreshInteractions();
+          })
+          .catch((error) => showError(error instanceof Error ? error.message : String(error)));
+      });
+
+      document.getElementById('pres-wc-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        const slideId = pageState?.viewState?.currentSlide?.id || pageState?.slides?.[0]?.id;
+        const promptInput = document.getElementById('pres-wc-prompt');
+        const prompt = promptInput.value.trim();
+        if (!slideId || !prompt) return;
+        void postJson('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/wordclouds', { slideId, prompt })
+          .then(() => {
+            promptInput.value = '';
+            return refreshInteractions();
+          })
+          .catch((error) => showError(error instanceof Error ? error.message : String(error)));
       });
 
       void refreshPage().catch((error) => {
@@ -1374,7 +1583,103 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       question: poll.question,
       type: poll.type,
       options: poll.options,
+      ratingScale: poll.ratingScale,
+      averageRating:
+        poll.type === 'rating' ? computeRatingAverage(counts, poll.options) : undefined,
     };
+  }
+
+  async function persistDeckAssets(
+    env: WorkerEnv | undefined,
+    presentationId: string,
+    revision: string,
+    entries: ZipEntry[],
+    now: string,
+  ): Promise<void> {
+    const r2 = asR2(env);
+    const db = asD1(env);
+    const createdAssets: AssetManifestEntry[] = [];
+
+    for (const entry of entries) {
+      const r2Key = `presentations/${presentationId}/${revision}/deck/${entry.name}`;
+      const contentType = getMimeType(entry.name);
+      store.assetBlobs.set(r2Key, { bytes: entry.data, contentType });
+      if (r2) {
+        await r2.put(r2Key, entry.data, { httpMetadata: { contentType } });
+      }
+
+      const assetEntry: AssetManifestEntry = {
+        assetId: generateSecureId('asset'),
+        presentationId,
+        revision,
+        kind: 'deck-asset',
+        r2Key,
+        contentType,
+        byteSize: entry.data.byteLength,
+        createdAt: now,
+      };
+      createdAssets.push(assetEntry);
+
+      if (db) {
+        await db
+          .prepare(
+            `INSERT OR REPLACE INTO asset_manifests
+             (asset_id, presentation_id, revision, kind, slide_id, r2_key, content_type, byte_size, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            assetEntry.assetId,
+            assetEntry.presentationId,
+            assetEntry.revision,
+            assetEntry.kind,
+            assetEntry.slideId ?? null,
+            assetEntry.r2Key,
+            assetEntry.contentType,
+            assetEntry.byteSize,
+            assetEntry.createdAt,
+          )
+          .run();
+      }
+    }
+
+    const existingAssets = store.assets.get(presentationId) || [];
+    store.assets.set(presentationId, existingAssets.concat(createdAssets));
+  }
+
+  async function readDeckAsset(
+    env: WorkerEnv | undefined,
+    presentationId: string,
+    revision: string,
+    subpath: string,
+  ): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+    const r2Key = `presentations/${presentationId}/${revision}/deck/${subpath}`;
+    const inMem = store.assetBlobs.get(r2Key);
+    if (inMem) {
+      return { bytes: inMem.bytes, contentType: inMem.contentType || getMimeType(subpath) };
+    }
+    const r2 = asR2(env);
+    if (r2) {
+      const obj = await r2.get(r2Key);
+      if (obj) {
+        const bytes = await obj.bytes();
+        const contentType = obj.httpMetadata?.contentType || getMimeType(subpath);
+        store.assetBlobs.set(r2Key, { bytes, contentType });
+        return { bytes, contentType };
+      }
+    }
+    return null;
+  }
+
+  function broadcastWordCloudUpdate(
+    session: PresentationSession,
+    prompt: WordCloudPrompt,
+  ): WordCloudAggregate {
+    const aggregate = buildWordCloudAggregate(prompt);
+    const broadcast = isSlideRevealed(session, prompt.slideId)
+      ? broadcastRealtimeEvent
+      : broadcastRealtimeEventToPresenters;
+    broadcast(session.id, 'wordcloud.updated', aggregate);
+    return aggregate;
   }
 
   function buildWordCloudAggregate(wc: WordCloudPrompt): WordCloudAggregate {
@@ -1385,11 +1690,12 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     }
     const terms = Object.entries(termCounts)
       .map(([term, count]) => ({ term, count }))
-      .sort((a, b) => b.count - a.count);
+      .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term));
 
     return {
       promptId: wc.id,
       slideId: wc.slideId,
+      prompt: wc.prompt,
       status: wc.status,
       totalSubmissions: subs.length,
       terms,
@@ -1506,14 +1812,15 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     ensurePollSchema(doState);
 
     doState.storage.sql.exec(
-      `INSERT OR REPLACE INTO polls (id, session_id, slide_id, question, type, options_json, status, results_revealed, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO polls (id, session_id, slide_id, question, type, options_json, rating_scale_json, status, results_revealed, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       poll.id,
       poll.sessionId,
       poll.slideId,
       poll.question,
       poll.type,
       JSON.stringify(poll.options),
+      poll.ratingScale ? JSON.stringify(poll.ratingScale) : null,
       poll.status,
       poll.resultsRevealed ? 1 : 0,
       new Date().toISOString(),
@@ -1553,11 +1860,18 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         question TEXT NOT NULL,
         type TEXT NOT NULL DEFAULT 'single',
         options_json TEXT NOT NULL,
+        rating_scale_json TEXT,
         status TEXT NOT NULL DEFAULT 'draft',
         results_revealed INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
       )`,
     );
+    const pollColumns = doState.storage.sql
+      .exec<{ name?: string }>('PRAGMA table_info(polls)')
+      .toArray();
+    if (!pollColumns.some((col) => col.name === 'rating_scale_json')) {
+      doState.storage.sql.exec('ALTER TABLE polls ADD COLUMN rating_scale_json TEXT');
+    }
     doState.storage.sql.exec(
       'CREATE INDEX IF NOT EXISTS idx_polls_session_slide ON polls (session_id, slide_id)',
     );
@@ -1573,6 +1887,94 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     );
     doState.storage.sql.exec(
       'CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes (poll_id)',
+    );
+  }
+
+  function ensureWordCloudSchema(doState: LocalDurableObjectState): void {
+    doState.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS wordcloud_prompts (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        slide_id TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at TEXT NOT NULL
+      )`,
+    );
+    doState.storage.sql.exec(
+      'CREATE INDEX IF NOT EXISTS idx_wordcloud_prompts_session_slide ON wordcloud_prompts (session_id, slide_id)',
+    );
+    doState.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS wordcloud_submissions (
+        id TEXT PRIMARY KEY,
+        prompt_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        slide_id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        raw_term TEXT NOT NULL,
+        normalized_term TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+    );
+    doState.storage.sql.exec(
+      'CREATE INDEX IF NOT EXISTS idx_wordclouds_prompt ON wordcloud_submissions (prompt_id)',
+    );
+  }
+
+  function persistWordCloudPromptToDO(env: WorkerEnv | undefined, prompt: WordCloudPrompt): void {
+    const doState = asDO(env, prompt.sessionId);
+    if (!doState) return;
+    ensureWordCloudSchema(doState);
+    doState.storage.sql.exec(
+      `INSERT OR REPLACE INTO wordcloud_prompts (id, session_id, slide_id, prompt, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      prompt.id,
+      prompt.sessionId,
+      prompt.slideId,
+      prompt.prompt,
+      prompt.status,
+      new Date().toISOString(),
+    );
+  }
+
+  function persistWordCloudSubmissionToDO(
+    env: WorkerEnv | undefined,
+    sessionId: string,
+    promptId: string,
+    slideId: string,
+    participantId: string,
+    rawTerm: string,
+    normalizedTerm: string,
+  ): void {
+    const doState = asDO(env, sessionId);
+    if (!doState) return;
+    ensureWordCloudSchema(doState);
+    doState.storage.sql.exec(
+      `INSERT INTO wordcloud_submissions (id, prompt_id, session_id, slide_id, participant_id, raw_term, normalized_term, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      generateSecureId('wcs'),
+      promptId,
+      sessionId,
+      slideId,
+      participantId,
+      rawTerm,
+      normalizedTerm,
+      new Date().toISOString(),
+    );
+  }
+
+  function clearWordCloudSubmissionsInDO(
+    env: WorkerEnv | undefined,
+    sessionId: string,
+    promptId: string,
+  ): void {
+    const doState = asDO(env, sessionId);
+    if (!doState) return;
+    ensureWordCloudSchema(doState);
+    doState.storage.sql.exec(
+      'DELETE FROM wordcloud_submissions WHERE prompt_id = ? AND session_id = ?',
+      promptId,
+      sessionId,
     );
   }
 
@@ -1680,6 +2082,9 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       question: String(pr.question),
       type: (pr.type as PollType) || 'single',
       options: JSON.parse(String(pr.options_json || '[]')) as PollOption[],
+      ratingScale: pr.rating_scale_json
+        ? (JSON.parse(String(pr.rating_scale_json)) as RatingScaleConfig)
+        : undefined,
       status: (pr.status as PollStatus) || 'draft',
       resultsRevealed: Boolean(pr.results_revealed),
     }));
@@ -1713,6 +2118,44 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         store.pollVotes.set(pId, voteMap);
       }
       voteMap.set(partId, optIds);
+    }
+
+    // Hydrate word clouds from Durable Object embedded SQLite (SPEC-021)
+    ensureWordCloudSchema(doState);
+    const wcPromptRows = doState.storage.sql
+      .exec<Record<string, unknown>>(
+        'SELECT * FROM wordcloud_prompts WHERE session_id = ? ORDER BY created_at ASC',
+        sessionId,
+      )
+      .toArray();
+
+    const loadedWordClouds: WordCloudPrompt[] = wcPromptRows.map((wc) => ({
+      id: String(wc.id),
+      sessionId: String(wc.session_id),
+      slideId: String(wc.slide_id),
+      prompt: String(wc.prompt),
+      status: (wc.status as WordCloudStatus) || 'open',
+    }));
+    store.wordClouds.set(sessionId, loadedWordClouds);
+
+    for (const wc of loadedWordClouds) {
+      store.wordCloudSubmissions.set(wc.id, []);
+    }
+
+    const wcSubRows = doState.storage.sql
+      .exec<Record<string, unknown>>(
+        'SELECT prompt_id, participant_id, normalized_term FROM wordcloud_submissions WHERE session_id = ? ORDER BY created_at ASC',
+        sessionId,
+      )
+      .toArray();
+    for (const sub of wcSubRows) {
+      const promptId = String(sub.prompt_id);
+      const list = store.wordCloudSubmissions.get(promptId) || [];
+      list.push({
+        participantId: String(sub.participant_id),
+        term: String(sub.normalized_term),
+      });
+      store.wordCloudSubmissions.set(promptId, list);
     }
 
     const status = (row.status as PresentationSession['status']) || 'live';
@@ -2163,6 +2606,17 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       return htmlResponse(renderAdminPageShell());
     }
 
+    // GET /admin/editor/:presentationId - Built-in 2D Reveal.js Studio
+    const editorPageMatch = path.match(/^\/admin\/editor\/([^/]+)$/);
+    if (method === 'GET' && editorPageMatch) {
+      const presentationId = editorPageMatch[1]!;
+      const presentation = await hydratePresentationFromD1(env, presentationId);
+      if (!presentation) {
+        return errorResponse('Presentation not found', 404);
+      }
+      return htmlResponse(renderDeckEditorPageShell(presentation));
+    }
+
     // GET /audience/:sessionId - Mobile audience companion page
     const audiencePageMatch = path.match(/^\/audience\/([^/]+)$/);
     if (method === 'GET' && audiencePageMatch) {
@@ -2197,26 +2651,11 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         return errorResponse('Presentation not found', 404);
       }
 
-      const r2Key = `presentations/${presentationId}/${presentation.revision}/deck/${subpath}`;
-      let bytes: Uint8Array | undefined = store.assetBlobs.get(r2Key)?.bytes;
-      let contentType: string | undefined = store.assetBlobs.get(r2Key)?.contentType;
-
-      if (!bytes) {
-        const r2 = asR2(env);
-        if (r2) {
-          const obj = await r2.get(r2Key);
-          if (obj) {
-            bytes = await obj.bytes();
-            contentType = obj.httpMetadata?.contentType || getMimeType(subpath);
-          }
-        }
-      }
-
-      if (!bytes) {
+      const found = await readDeckAsset(env, presentationId, presentation.revision, subpath);
+      if (!found) {
         return errorResponse('Deck asset not found', 404);
       }
-
-      contentType = contentType || getMimeType(subpath);
+      const { bytes, contentType } = found;
 
       if (subpath === 'index.html' || subpath.endsWith('.html')) {
         const rawHtml = new TextDecoder('utf-8').decode(bytes);
@@ -2394,15 +2833,15 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         entries = [{ name: 'index.html', data: fileBytes }];
       }
 
-      const indexEntry = entries.find(
-        (e) => e.name === 'index.html' || e.name.toLowerCase().endsWith('/index.html'),
-      );
-      if (!indexEntry) {
+      const resolvedDeck = resolveDeckEntryAndNormalize(entries);
+      if (!resolvedDeck) {
         return errorResponse(
-          'ZIP archive must contain an index.html presentation entry point',
+          'ZIP archive must contain an index.html presentation entry point (or presentation.html)',
           400,
         );
       }
+      entries = resolvedDeck.entries;
+      const indexEntry = resolvedDeck.indexEntry;
 
       const indexHtml = new TextDecoder('utf-8').decode(indexEntry.data);
       const parsedDeck = parseRevealDeckHtml(indexHtml);
@@ -2436,55 +2875,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       store.presentations.set(presentationId, presentation);
       store.slides.set(presentationId, slides);
       await persistPresentationToD1(env, presentation, slides);
-
-      const r2 = asR2(env);
-      const db = asD1(env);
-      const createdAssets: AssetManifestEntry[] = [];
-
-      for (const entry of entries) {
-        const r2Key = `presentations/${presentationId}/${revision}/deck/${entry.name}`;
-        const contentType = getMimeType(entry.name);
-        store.assetBlobs.set(r2Key, { bytes: entry.data, contentType });
-        if (r2) {
-          await r2.put(r2Key, entry.data, { httpMetadata: { contentType } });
-        }
-
-        const assetEntry: AssetManifestEntry = {
-          assetId: generateSecureId('asset'),
-          presentationId,
-          revision,
-          kind: 'deck-asset',
-          r2Key,
-          contentType,
-          byteSize: entry.data.byteLength,
-          createdAt: now,
-        };
-        createdAssets.push(assetEntry);
-
-        if (db) {
-          await db
-            .prepare(
-              `INSERT OR REPLACE INTO asset_manifests
-               (asset_id, presentation_id, revision, kind, slide_id, r2_key, content_type, byte_size, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .bind(
-              assetEntry.assetId,
-              assetEntry.presentationId,
-              assetEntry.revision,
-              assetEntry.kind,
-              assetEntry.slideId ?? null,
-              assetEntry.r2Key,
-              assetEntry.contentType,
-              assetEntry.byteSize,
-              assetEntry.createdAt,
-            )
-            .run();
-        }
-      }
-
-      const existingAssets = store.assets.get(presentationId) || [];
-      store.assets.set(presentationId, existingAssets.concat(createdAssets));
+      await persistDeckAssets(env, presentationId, revision, entries, now);
 
       return jsonResponse(
         {
@@ -2586,15 +2977,15 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         return errorResponse(`Failed to extract repository archive: ${msg}`, 400);
       }
 
-      const indexEntry = entries.find(
-        (e) => e.name === 'index.html' || e.name.toLowerCase().endsWith('/index.html'),
-      );
-      if (!indexEntry) {
+      const resolvedDeck = resolveDeckEntryAndNormalize(entries);
+      if (!resolvedDeck) {
         return errorResponse(
-          'Repository archive must contain an index.html presentation entry point',
+          'Repository archive must contain an index.html presentation entry point (or presentation.html)',
           400,
         );
       }
+      entries = resolvedDeck.entries;
+      const indexEntry = resolvedDeck.indexEntry;
 
       const indexHtml = new TextDecoder('utf-8').decode(indexEntry.data);
       const parsedDeck = parseRevealDeckHtml(indexHtml);
@@ -2653,55 +3044,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       store.presentations.set(presentationId, presentation);
       store.slides.set(presentationId, slides);
       await persistPresentationToD1(env, presentation, slides);
-
-      const r2 = asR2(env);
-      const db = asD1(env);
-      const createdAssets: AssetManifestEntry[] = [];
-
-      for (const entry of entries) {
-        const r2Key = `presentations/${presentationId}/${revision}/deck/${entry.name}`;
-        const contentType = getMimeType(entry.name);
-        store.assetBlobs.set(r2Key, { bytes: entry.data, contentType });
-        if (r2) {
-          await r2.put(r2Key, entry.data, { httpMetadata: { contentType } });
-        }
-
-        const assetEntry: AssetManifestEntry = {
-          assetId: generateSecureId('asset'),
-          presentationId,
-          revision,
-          kind: 'deck-asset',
-          r2Key,
-          contentType,
-          byteSize: entry.data.byteLength,
-          createdAt: now,
-        };
-        createdAssets.push(assetEntry);
-
-        if (db) {
-          await db
-            .prepare(
-              `INSERT OR REPLACE INTO asset_manifests
-               (asset_id, presentation_id, revision, kind, slide_id, r2_key, content_type, byte_size, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .bind(
-              assetEntry.assetId,
-              assetEntry.presentationId,
-              assetEntry.revision,
-              assetEntry.kind,
-              assetEntry.slideId ?? null,
-              assetEntry.r2Key,
-              assetEntry.contentType,
-              assetEntry.byteSize,
-              assetEntry.createdAt,
-            )
-            .run();
-        }
-      }
-
-      const existingAssets = store.assets.get(presentationId) || [];
-      store.assets.set(presentationId, existingAssets.concat(createdAssets));
+      await persistDeckAssets(env, presentationId, revision, entries, now);
 
       return jsonResponse(
         {
@@ -3076,6 +3419,238 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       return jsonResponse(entry, 201);
     }
 
+    // 6b. GET & PUT /api/v1/presentations/:id/editor (Admin - 2D Reveal.js Deck Document)
+    const editorApiMatch = path.match(/^\/api\/v1\/presentations\/([^/]+)\/editor$/);
+    if (editorApiMatch && (method === 'GET' || method === 'PUT')) {
+      if (!authorizeAdmin(request)) {
+        return errorResponse('Unauthorized: Admin authentication required', 401);
+      }
+      const presentationId = editorApiMatch[1]!;
+      const existing = await hydratePresentationFromD1(env, presentationId);
+      if (!existing) {
+        return errorResponse('Presentation not found', 404);
+      }
+
+      const listDeckImages = (rev: string) => {
+        const prefix = `presentations/${presentationId}/${rev}/deck/images/`;
+        return (store.assets.get(presentationId) || [])
+          .filter((a) => a.revision === rev && a.r2Key.startsWith(prefix))
+          .map((a) => {
+            const filename = a.r2Key.slice(prefix.length);
+            return {
+              filename,
+              relativePath: `images/${filename}`,
+              url: `/deck/${encodeURIComponent(presentationId)}/images/${encodeURIComponent(filename)}`,
+              contentType: a.contentType,
+              byteSize: a.byteSize,
+            };
+          });
+      };
+
+      if (method === 'GET') {
+        let document: DeckDocument | null = null;
+        const deckJsonAsset = await readDeckAsset(
+          env,
+          presentationId,
+          existing.revision,
+          'deck.json',
+        );
+        if (deckJsonAsset) {
+          try {
+            document = JSON.parse(new TextDecoder().decode(deckJsonAsset.bytes)) as DeckDocument;
+          } catch {
+            document = null;
+          }
+        }
+        if (!document) {
+          const indexAsset = await readDeckAsset(
+            env,
+            presentationId,
+            existing.revision,
+            'index.html',
+          );
+          if (indexAsset) {
+            document = extractDeckDocumentFromHtml(
+              new TextDecoder().decode(indexAsset.bytes),
+              existing.title,
+            );
+          }
+        }
+        if (!document) {
+          document = createDefaultDeckDocument(
+            existing.title,
+            store.slides.get(presentationId) || existing.slides,
+          );
+        }
+
+        return jsonResponse({
+          presentation: existing,
+          document,
+          images: listDeckImages(existing.revision),
+        });
+      }
+
+      // PUT /api/v1/presentations/:id/editor
+      const body = (await request.json().catch(() => null)) as Partial<DeckDocument> | null;
+      if (!body || !Array.isArray(body.slides) || body.slides.length === 0) {
+        return errorResponse('Deck document must include a non-empty slides array', 400);
+      }
+
+      let theme: RevealTheme = 'black';
+      if (body.theme !== undefined) {
+        if (!isValidRevealTheme(body.theme)) {
+          return errorResponse('Invalid Reveal.js theme', 400);
+        }
+        theme = body.theme;
+      }
+      let transition: RevealTransition = 'slide';
+      if (body.transition !== undefined) {
+        if (!isValidRevealTransition(body.transition)) {
+          return errorResponse('Invalid slide transition', 400);
+        }
+        transition = body.transition;
+      }
+
+      const docTitle = sanitizeText(body.title || existing.title) || existing.title;
+      const { slides: normalizedSlides, metadata } = normalizeDeckSlides(
+        body.slides as EditorSlide[],
+        presentationId,
+      );
+      const normalizedDoc: DeckDocument = {
+        title: docTitle,
+        theme,
+        transition,
+        customCss: typeof body.customCss === 'string' ? body.customCss : undefined,
+        slides: normalizedSlides,
+      };
+
+      const compiledHtml = compileDeckToRevealHtml(normalizedDoc);
+      const newRevision = bumpRevision(existing.revision);
+      const now = new Date().toISOString();
+      const endingSlideId = metadata[metadata.length - 1]?.id || existing.endingSlideId;
+
+      const updated: Presentation = {
+        ...existing,
+        title: docTitle,
+        revision: newRevision,
+        revisionHash: sha256Hex(compiledHtml),
+        endingSlideId,
+        slides: metadata,
+        updatedAt: now,
+      };
+
+      // Carry forward uploaded deck images from the previous revision
+      const entries: ZipEntry[] = [
+        { name: 'index.html', data: new TextEncoder().encode(compiledHtml) },
+        { name: 'deck.json', data: new TextEncoder().encode(JSON.stringify(normalizedDoc)) },
+      ];
+      for (const img of listDeckImages(existing.revision)) {
+        const prevAsset = await readDeckAsset(
+          env,
+          presentationId,
+          existing.revision,
+          img.relativePath,
+        );
+        if (prevAsset) {
+          entries.push({ name: img.relativePath, data: prevAsset.bytes });
+        }
+      }
+
+      store.slides.set(presentationId, metadata);
+      store.presentations.set(presentationId, updated);
+      await persistPresentationToD1(env, updated, metadata);
+      await persistDeckAssets(env, presentationId, newRevision, entries, now);
+      await purgeStaleAssets(env, presentationId, newRevision);
+
+      return jsonResponse({
+        presentation: updated,
+        document: normalizedDoc,
+        slides: metadata,
+        deckUrl: `/deck/${presentationId}/index.html`,
+      });
+    }
+
+    // 6c. POST /api/v1/presentations/:id/deck-assets (Admin - Upload image for 2D editor)
+    const deckAssetUploadMatch = path.match(/^\/api\/v1\/presentations\/([^/]+)\/deck-assets$/);
+    if (method === 'POST' && deckAssetUploadMatch) {
+      if (!authorizeAdmin(request)) {
+        return errorResponse('Unauthorized: Admin authentication required', 401);
+      }
+      const presentationId = deckAssetUploadMatch[1]!;
+      const presentation = await hydratePresentationFromD1(env, presentationId);
+      if (!presentation) {
+        return errorResponse('Presentation not found', 404);
+      }
+
+      const contentTypeHeader = request.headers.get('content-type') || '';
+      let rawName = 'image.png';
+      let bytes: Uint8Array;
+      let mime = 'image/png';
+
+      if (contentTypeHeader.includes('multipart/form-data')) {
+        const fd = await request.formData().catch(() => null);
+        const file = fd?.get('file');
+        if (!file || typeof file === 'string') {
+          return errorResponse('Missing image file in multipart payload', 400);
+        }
+        const f = file as File;
+        rawName = f.name || rawName;
+        mime = f.type || getMimeType(rawName);
+        bytes = new Uint8Array(await f.arrayBuffer());
+      } else {
+        const body = (await request.json().catch(() => null)) as {
+          filename?: string;
+          contentType?: string;
+          base64?: string;
+        } | null;
+        if (!body?.base64) {
+          return errorResponse('Request must contain multipart file or JSON base64 image', 400);
+        }
+        rawName = body.filename || rawName;
+        mime = body.contentType || getMimeType(rawName);
+        bytes = Uint8Array.from(atob(body.base64), (c) => c.charCodeAt(0));
+      }
+
+      const allowedImageMimes = new Set([
+        'image/png',
+        'image/jpeg',
+        'image/gif',
+        'image/webp',
+        'image/svg+xml',
+      ]);
+      if (!allowedImageMimes.has(mime)) {
+        return errorResponse(`Unsupported image content type: ${mime}`, 400);
+      }
+
+      const safeBase =
+        rawName
+          .split(/[/\\]/)
+          .pop()
+          ?.replace(/[^a-zA-Z0-9._-]/g, '-') || 'image.png';
+      const safeName = `${Date.now().toString(36)}-${safeBase}`;
+      const relativePath = `images/${safeName}`;
+      const now = new Date().toISOString();
+
+      await persistDeckAssets(
+        env,
+        presentationId,
+        presentation.revision,
+        [{ name: relativePath, data: bytes }],
+        now,
+      );
+
+      return jsonResponse(
+        {
+          filename: safeName,
+          relativePath,
+          url: `/deck/${encodeURIComponent(presentationId)}/${relativePath}`,
+          contentType: mime,
+          byteSize: bytes.byteLength,
+        },
+        201,
+      );
+    }
+
     // 7. POST /api/v1/presentations/:id/sessions (Admin/Presenter)
     const sessionCreateMatch = path.match(/^\/api\/v1\/presentations\/([^/]+)\/sessions$/);
     if (method === 'POST' && sessionCreateMatch) {
@@ -3226,6 +3801,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         const summary = buildPollResultsSummary(poll);
         if (!isPresenter && !poll.resultsRevealed) {
           summary.totalResponses = 0;
+          summary.averageRating = undefined;
           summary.countsByOptionId = Object.fromEntries(
             poll.options.map((option) => [option.id, 0]),
           );
@@ -3234,7 +3810,10 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       });
 
       const sessionWordClouds = store.wordClouds.get(sessionId) || [];
-      const activeWordClouds: WordCloudAggregate[] = sessionWordClouds.map((wc) =>
+      const accessibleWordClouds = isPresenter
+        ? sessionWordClouds
+        : sessionWordClouds.filter((wc) => isSlideRevealed(session, wc.slideId));
+      const activeWordClouds: WordCloudAggregate[] = accessibleWordClouds.map((wc) =>
         buildWordCloudAggregate(wc),
       );
 
@@ -3664,10 +4243,24 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         question?: string;
         type?: PollType;
         options?: Array<{ id: string; label?: string; text?: string }>;
+        ratingScale?: Partial<RatingScaleConfig>;
         status?: PollStatus;
       };
 
-      if (!body.slideId || !body.question || !Array.isArray(body.options)) {
+      const pollType = body.type || 'single-choice';
+      if (
+        !['single', 'single-choice', 'multiple', 'multiple-choice', 'binary', 'rating'].includes(
+          pollType,
+        )
+      ) {
+        return errorResponse('Unsupported poll type', 400);
+      }
+
+      if (
+        !body.slideId ||
+        !body.question ||
+        (pollType !== 'rating' && !Array.isArray(body.options))
+      ) {
         return errorResponse('slideId, question, and options are required', 400);
       }
       await hydratePresentationFromD1(env, session.presentationId);
@@ -3675,16 +4268,30 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       if (!slides.some((slide) => slide.id === body.slideId)) {
         return errorResponse('Poll slide is not in this presentation', 400);
       }
-      const pollType = body.type || 'single-choice';
-      if (
-        !['single', 'single-choice', 'multiple', 'multiple-choice', 'binary'].includes(pollType)
-      ) {
-        return errorResponse('Unsupported poll type', 400);
+
+      let resolvedOptions = Array.isArray(body.options) ? body.options : [];
+      let resolvedRatingScale: RatingScaleConfig | undefined;
+      if (pollType === 'rating' && resolvedOptions.length === 0) {
+        try {
+          const built = buildRatingPollOptions(body.ratingScale);
+          resolvedOptions = built.options;
+          resolvedRatingScale = built.ratingScale;
+        } catch (err: unknown) {
+          return errorResponse(err instanceof Error ? err.message : 'Invalid rating scale', 400);
+        }
+      } else if (pollType === 'rating' && body.ratingScale) {
+        resolvedRatingScale = {
+          min: body.ratingScale.min ?? 1,
+          max: body.ratingScale.max ?? resolvedOptions.length,
+          minLabel: body.ratingScale.minLabel,
+          maxLabel: body.ratingScale.maxLabel,
+        };
       }
-      if (body.options.length < 2 || (pollType === 'binary' && body.options.length !== 2)) {
+
+      if (resolvedOptions.length < 2 || (pollType === 'binary' && resolvedOptions.length !== 2)) {
         return errorResponse('Poll requires valid options for its type', 400);
       }
-      const optionIds = body.options.map((option) => option?.id);
+      const optionIds = resolvedOptions.map((option) => option?.id);
       if (
         optionIds.some((id) => typeof id !== 'string' || !id.trim()) ||
         new Set(optionIds).size !== optionIds.length
@@ -3697,7 +4304,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       const question = sanitizeText(body.question);
       if (!question.trim()) return errorResponse('Poll question is required', 400);
 
-      const normalizedOptions: PollOption[] = body.options.map((opt) => ({
+      const normalizedOptions: PollOption[] = resolvedOptions.map((opt) => ({
         id: opt.id,
         label: sanitizeText(opt.label ?? opt.text ?? opt.id),
         text: opt.text ?? opt.label,
@@ -3713,6 +4320,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         question,
         type: pollType,
         options: normalizedOptions,
+        ratingScale: resolvedRatingScale,
         status: body.status === 'open' ? 'open' : 'draft',
         resultsRevealed: false,
       };
@@ -3732,6 +4340,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
           slideId: poll.slideId,
           question: poll.question,
           options: poll.options,
+          ratingScale: poll.ratingScale,
           type: poll.type,
           status: poll.status,
           resultsRevealed: poll.resultsRevealed,
@@ -3880,7 +4489,10 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       }
 
       const isSingleOrBinary =
-        poll.type === 'single' || poll.type === 'single-choice' || poll.type === 'binary';
+        poll.type === 'single' ||
+        poll.type === 'single-choice' ||
+        poll.type === 'binary' ||
+        poll.type === 'rating';
       if (isSingleOrBinary && selectedIds.length !== 1) {
         return errorResponse(`Poll type '${poll.type}' requires exactly one selection`, 400);
       }
@@ -3927,10 +4539,30 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       return jsonResponse({ ok: true, summary });
     }
 
-    // 19. POST /api/v1/sessions/:id/wordclouds (Presenter creates prompt)
+    // 19a. GET /api/v1/sessions/:id/wordclouds (List word clouds)
+    const wcListMatch = path.match(/^\/api\/v1\/sessions\/([^/]+)\/wordclouds$/);
+    if (method === 'GET' && wcListMatch) {
+      const sessionId = wcListMatch[1]!;
+      const session = await hydrateSessionFromDO(env, sessionId);
+      if (!session) {
+        return errorResponse('Session not found', 404);
+      }
+      const isPresenter = authorizePresenter(request, sessionId);
+      const list = store.wordClouds.get(sessionId) || [];
+      const accessible = isPresenter
+        ? list
+        : list.filter((wc) => isSlideRevealed(session, wc.slideId));
+      return jsonResponse(accessible.map((wc) => buildWordCloudAggregate(wc)));
+    }
+
+    // 19b. POST /api/v1/sessions/:id/wordclouds (Presenter creates prompt)
     const wcCreateMatch = path.match(/^\/api\/v1\/sessions\/([^/]+)\/wordclouds$/);
     if (method === 'POST' && wcCreateMatch) {
       const sessionId = wcCreateMatch[1]!;
+      const session = await hydrateSessionFromDO(env, sessionId);
+      if (!session) {
+        return errorResponse('Session not found', 404);
+      }
       if (!authorizePresenter(request, sessionId)) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
@@ -3938,26 +4570,68 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       const body = (await request.json().catch(() => ({}))) as {
         slideId?: string;
         prompt?: string;
+        status?: WordCloudStatus;
       };
 
-      if (!body.slideId || !body.prompt) {
+      const sanitizedPrompt = body.prompt ? sanitizeText(body.prompt).trim() : '';
+      if (!body.slideId || !sanitizedPrompt) {
         return errorResponse('slideId and prompt are required', 400);
+      }
+      await hydratePresentationFromD1(env, session.presentationId);
+      const slides = store.slides.get(session.presentationId) || [];
+      if (slides.length > 0 && !slides.some((slide) => slide.id === body.slideId)) {
+        return errorResponse('Word cloud slide is not in this presentation', 400);
+      }
+      if (body.status && body.status !== 'open' && body.status !== 'draft') {
+        return errorResponse('Word cloud must start open or draft', 400);
       }
 
       const prompt: WordCloudPrompt = {
         id: generateSecureId('wc'),
         sessionId,
         slideId: body.slideId,
-        prompt: sanitizeText(body.prompt),
-        status: 'open',
+        prompt: sanitizedPrompt,
+        status: body.status === 'draft' ? 'draft' : 'open',
       };
 
       const promptList = store.wordClouds.get(sessionId) || [];
       promptList.push(prompt);
       store.wordClouds.set(sessionId, promptList);
       store.wordCloudSubmissions.set(prompt.id, []);
+      persistWordCloudPromptToDO(env, prompt);
+      broadcastWordCloudUpdate(session, prompt);
 
       return jsonResponse(prompt, 201);
+    }
+
+    // 19c. POST /api/v1/sessions/:id/wordclouds/:promptId/{open|close|reset}
+    const wcActionMatch = path.match(
+      /^\/api\/v1\/sessions\/([^/]+)\/wordclouds\/([^/]+)\/(open|close|reset)$/,
+    );
+    if (method === 'POST' && wcActionMatch) {
+      const [, sessionId, promptId, action] = wcActionMatch;
+      const session = await hydrateSessionFromDO(env, sessionId!);
+      if (!session) {
+        return errorResponse('Session not found', 404);
+      }
+      if (!authorizePresenter(request, sessionId!)) {
+        return errorResponse('Unauthorized: Presenter authentication required', 403);
+      }
+
+      const prompt = store.wordClouds.get(sessionId!)?.find((p) => p.id === promptId);
+      if (!prompt) {
+        return errorResponse('Word cloud prompt not found', 404);
+      }
+
+      if (action === 'reset') {
+        store.wordCloudSubmissions.set(prompt.id, []);
+        clearWordCloudSubmissionsInDO(env, sessionId!, prompt.id);
+      } else {
+        prompt.status = action === 'open' ? 'open' : 'closed';
+        persistWordCloudPromptToDO(env, prompt);
+      }
+
+      return jsonResponse(broadcastWordCloudUpdate(session, prompt));
     }
 
     // 20. POST /api/v1/sessions/:id/wordclouds/:promptId/submit (Attendee submits term)
@@ -3965,6 +4639,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     if (method === 'POST' && wcSubmitMatch) {
       const sessionId = wcSubmitMatch[1]!;
       const promptId = wcSubmitMatch[2]!;
+      await hydrateSessionFromDO(env, sessionId);
 
       const participant = getParticipantFromToken(request, sessionId);
       if (!participant) {
@@ -4010,6 +4685,15 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         store.wordCloudSubmissions.set(promptId, subs);
       }
       subs.push({ participantId: participant.id, term: normalized });
+      persistWordCloudSubmissionToDO(
+        env,
+        sessionId,
+        promptId,
+        prompt.slideId,
+        participant.id,
+        sanitizeText(body.term),
+        normalized,
+      );
 
       const aggregate = buildWordCloudAggregate(prompt);
 

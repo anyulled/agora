@@ -672,6 +672,197 @@
         }
       }
     },
+    "/api/v1/presentations/{id}/editor": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Presentation identifier",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": ["Presentations"],
+        "operationId": "getPresentationEditor",
+        "summary": "Load 2D Reveal.js deck document and uploaded images for the built-in studio",
+        "security": [
+          {
+            "AdminBearerAuth": []
+          },
+          {
+            "AdminHeaderToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Editable 2D deck document and assets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeckEditorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Presentation not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["Presentations"],
+        "operationId": "savePresentationEditor",
+        "summary": "Compile and save a 2D Reveal.js deck document, bumping presentation revision",
+        "security": [
+          {
+            "AdminBearerAuth": []
+          },
+          {
+            "AdminHeaderToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeckDocument"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compiled and saved presentation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeckEditorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid deck document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Presentation not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentations/{id}/deck-assets": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Presentation identifier",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "tags": ["Presentations"],
+        "operationId": "uploadDeckImageAsset",
+        "summary": "Upload a slide image into the presentation R2 deck/images folder",
+        "security": [
+          {
+            "AdminBearerAuth": []
+          },
+          {
+            "AdminHeaderToken": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Uploaded deck image metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeckAssetUploadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid image payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Presentation not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/presentations/{id}/navigation-rules": {
       "parameters": [
         {
@@ -1805,7 +1996,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["slideId", "question", "options"],
+                "required": ["slideId", "question"],
                 "properties": {
                   "slideId": {
                     "type": "string"
@@ -1815,7 +2006,17 @@
                   },
                   "type": {
                     "type": "string",
-                    "enum": ["single", "single-choice", "multiple", "multiple-choice", "binary"]
+                    "enum": [
+                      "single",
+                      "single-choice",
+                      "multiple",
+                      "multiple-choice",
+                      "binary",
+                      "rating"
+                    ]
+                  },
+                  "ratingScale": {
+                    "$ref": "#/components/schemas/RatingScaleConfig"
                   },
                   "status": {
                     "type": "string",
@@ -2227,6 +2428,48 @@
           }
         }
       ],
+      "get": {
+        "tags": ["Interactions"],
+        "operationId": "listWordClouds",
+        "summary": "List word cloud prompts accessible in a session (SPEC-021)",
+        "security": [
+          {},
+          {
+            "PresenterBearerAuth": []
+          },
+          {
+            "PresenterHeaderToken": []
+          },
+          {
+            "AdminBearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Word cloud aggregates accessible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WordCloudAggregate"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Session not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": ["Interactions"],
         "operationId": "createWordCloud",
@@ -2255,6 +2498,10 @@
                   },
                   "prompt": {
                     "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": ["draft", "open"]
                   }
                 }
               }
@@ -2284,6 +2531,216 @@
           },
           "403": {
             "description": "Unauthorized presenter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{id}/wordclouds/{promptId}/open": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Session identifier",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "promptId",
+          "in": "path",
+          "required": true,
+          "description": "Word cloud prompt identifier",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "tags": ["Interactions"],
+        "operationId": "openWordCloud",
+        "summary": "Open a word cloud prompt (SPEC-021)",
+        "security": [
+          {
+            "PresenterBearerAuth": []
+          },
+          {
+            "PresenterHeaderToken": []
+          },
+          {
+            "AdminBearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated word cloud aggregate (open)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordCloudAggregate"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unauthorized presenter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Word cloud prompt not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{id}/wordclouds/{promptId}/close": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Session identifier",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "promptId",
+          "in": "path",
+          "required": true,
+          "description": "Word cloud prompt identifier",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "tags": ["Interactions"],
+        "operationId": "closeWordCloud",
+        "summary": "Close a word cloud prompt (SPEC-021)",
+        "security": [
+          {
+            "PresenterBearerAuth": []
+          },
+          {
+            "PresenterHeaderToken": []
+          },
+          {
+            "AdminBearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated word cloud aggregate (close)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordCloudAggregate"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unauthorized presenter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Word cloud prompt not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{id}/wordclouds/{promptId}/reset": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Session identifier",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "promptId",
+          "in": "path",
+          "required": true,
+          "description": "Word cloud prompt identifier",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "tags": ["Interactions"],
+        "operationId": "resetWordCloud",
+        "summary": "Clear all submissions for a word cloud prompt (SPEC-021)",
+        "security": [
+          {
+            "PresenterBearerAuth": []
+          },
+          {
+            "PresenterHeaderToken": []
+          },
+          {
+            "AdminBearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated word cloud aggregate (reset)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordCloudAggregate"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unauthorized presenter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Word cloud prompt not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -2755,6 +3212,122 @@
           }
         }
       },
+      "EditorSlide": {
+        "type": "object",
+        "required": ["id", "title", "horizontalIndex", "verticalIndex", "format", "content"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "horizontalIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "verticalIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "format": {
+            "type": "string",
+            "enum": ["markdown", "html"]
+          },
+          "content": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "backgroundColor": {
+            "type": "string"
+          },
+          "backgroundImage": {
+            "type": "string"
+          },
+          "transition": {
+            "type": "string",
+            "enum": ["slide", "fade", "convex", "concave", "zoom", "none"]
+          },
+          "isQaSlide": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DeckDocument": {
+        "type": "object",
+        "required": ["slides"],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "theme": {
+            "type": "string"
+          },
+          "transition": {
+            "type": "string",
+            "enum": ["slide", "fade", "convex", "concave", "zoom", "none"]
+          },
+          "customCss": {
+            "type": "string"
+          },
+          "slides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditorSlide"
+            }
+          }
+        }
+      },
+      "DeckAssetUploadResponse": {
+        "type": "object",
+        "required": ["filename", "relativePath", "url", "contentType", "byteSize"],
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "relativePath": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "byteSize": {
+            "type": "integer"
+          }
+        }
+      },
+      "DeckEditorResponse": {
+        "type": "object",
+        "required": ["presentation", "document"],
+        "properties": {
+          "presentation": {
+            "$ref": "#/components/schemas/Presentation"
+          },
+          "document": {
+            "$ref": "#/components/schemas/DeckDocument"
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeckAssetUploadResponse"
+            }
+          },
+          "slides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlideMetadata"
+            }
+          },
+          "deckUrl": {
+            "type": "string"
+          }
+        }
+      },
       "AssetManifestEntry": {
         "type": "object",
         "required": [
@@ -2916,6 +3489,26 @@
           }
         }
       },
+      "RatingScaleConfig": {
+        "type": "object",
+        "required": ["min", "max"],
+        "properties": {
+          "min": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minLabel": {
+            "type": "string"
+          },
+          "maxLabel": {
+            "type": "string"
+          }
+        }
+      },
       "PollDefinition": {
         "type": "object",
         "required": ["id", "sessionId", "slideId", "question", "type", "options", "status"],
@@ -2934,13 +3527,16 @@
           },
           "type": {
             "type": "string",
-            "enum": ["single", "single-choice", "multiple", "multiple-choice", "binary"]
+            "enum": ["single", "single-choice", "multiple", "multiple-choice", "binary", "rating"]
           },
           "options": {
             "type": "array",
             "items": {
               "type": "object"
             }
+          },
+          "ratingScale": {
+            "$ref": "#/components/schemas/RatingScaleConfig"
           },
           "status": {
             "type": "string",
@@ -2990,13 +3586,19 @@
           },
           "type": {
             "type": "string",
-            "enum": ["single", "single-choice", "multiple", "multiple-choice", "binary"]
+            "enum": ["single", "single-choice", "multiple", "multiple-choice", "binary", "rating"]
           },
           "options": {
             "type": "array",
             "items": {
               "type": "object"
             }
+          },
+          "ratingScale": {
+            "$ref": "#/components/schemas/RatingScaleConfig"
+          },
+          "averageRating": {
+            "type": "number"
           }
         }
       },
@@ -3131,6 +3733,9 @@
             "type": "string"
           },
           "slideId": {
+            "type": "string"
+          },
+          "prompt": {
             "type": "string"
           },
           "status": {
