@@ -1,6 +1,6 @@
 import type { Presentation, PresentationSession } from '@agora/contracts';
 
-function escapeHtml(str: string): string {
+export function escapeHtml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -9,7 +9,7 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function serializeInlineJson(data: unknown): string {
+export function serializeInlineJson(data: unknown): string {
   return JSON.stringify(data)
     .replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e')
@@ -557,7 +557,10 @@ export function renderAdminPageShell(): string {
           <label for="pres-slides">Slide Titles (one per line) *</label>
           <textarea id="pres-slides" placeholder="Welcome & Intro&#10;System Topology&#10;Benchmark Results&#10;Q&amp;A Session"></textarea>
 
-          <button type="submit" class="btn-primary" id="btn-create-presentation">Create Presentation</button>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <button type="submit" class="btn-primary" id="btn-create-presentation">Create Presentation</button>
+            <button type="button" class="btn-outline" id="btn-create-open-studio">Create &amp; Open 2D Studio</button>
+          </div>
         </form>
       </section>
 
@@ -631,6 +634,7 @@ export function renderAdminPageShell(): string {
               gitHubMeta +
               (p.description ? '<p style="margin: 0; color: var(--color-muted); font-size: 0.9rem;">' + p.description + '</p>' : '') +
               '<div class="pres-actions">' +
+                '<a href="/admin/editor/' + encodeURIComponent(p.id) + (adminToken ? '?token=' + encodeURIComponent(adminToken) : '') + '" class="btn-primary" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">Edit in 2D Studio</a>' +
                 '<a href="/deck/' + encodeURIComponent(p.id) + '/index.html" target="_blank" rel="noopener" class="btn-outline" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">View Deck</a>' +
                 gitHubSyncBtn +
                 '<button type="button" class="btn-primary btn-launch" data-id="' + p.id + '">Start Live Session</button>' +
@@ -726,9 +730,8 @@ export function renderAdminPageShell(): string {
           '</div>';
       }
 
-      createForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const title = document.getElementById('pres-title').value.trim();
+      async function createPresentationFromForm(openStudio) {
+        const title = document.getElementById('pres-title').value.trim() || 'Untitled Presentation';
         const description = document.getElementById('pres-desc').value.trim();
         const slidesText = document.getElementById('pres-slides').value.trim();
 
@@ -746,7 +749,7 @@ export function renderAdminPageShell(): string {
         }));
 
         try {
-          await api('/presentations', {
+          const created = await api('/presentations', {
             method: 'POST',
             body: JSON.stringify({
               title,
@@ -755,12 +758,25 @@ export function renderAdminPageShell(): string {
               endingSlideId: slides.length > 0 ? slides[slides.length - 1].id : undefined,
             }),
           });
+          if (openStudio && created && created.id) {
+            window.location.href = '/admin/editor/' + encodeURIComponent(created.id) + (adminToken ? '?token=' + encodeURIComponent(adminToken) : '');
+            return;
+          }
           setStatus('Presentation created successfully!');
           createForm.reset();
           loadPresentations();
         } catch (err) {
           setStatus('Failed to create: ' + err.message, true);
         }
+      }
+
+      createForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await createPresentationFromForm(false);
+      });
+
+      document.getElementById('btn-create-open-studio').addEventListener('click', () => {
+        void createPresentationFromForm(true);
       });
 
       const dropzone = document.getElementById('dropzone');
@@ -1134,6 +1150,65 @@ export function renderAudiencePageShell(sessionId: string): string {
         background: #3b82f6;
         height: 100%;
       }
+      .rating-scale-row {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
+        gap: 0.45rem;
+        margin-top: 0.5rem;
+      }
+      .rating-btn {
+        min-height: 44px;
+        background: var(--color-surface-hover);
+        border: 1px solid var(--color-border);
+        color: var(--color-text);
+        border-radius: 8px;
+        font-weight: 700;
+        padding: 0.4rem;
+      }
+      .rating-btn:hover {
+        border-color: #60a5fa;
+      }
+      .rating-labels {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.75rem;
+        color: var(--color-muted);
+        margin-top: 0.35rem;
+      }
+      .rating-avg-badge {
+        display: inline-block;
+        padding: 0.2rem 0.6rem;
+        border-radius: 999px;
+        background: rgba(59, 130, 246, 0.2);
+        color: #93c5fd;
+        font-size: 0.85rem;
+        font-weight: 700;
+        margin-bottom: 0.5rem;
+      }
+      .poll-checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.5rem 0.65rem;
+        margin-top: 0.4rem;
+        background: var(--color-surface-hover);
+        border: 1px solid var(--color-border);
+        border-radius: 8px;
+        font-size: 0.9rem;
+      }
+      .wc-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        margin-top: 0.75rem;
+      }
+      .wc-chip {
+        padding: 0.3rem 0.65rem;
+        border-radius: 999px;
+        background: rgba(59, 130, 246, 0.16);
+        border: 1px solid rgba(59, 130, 246, 0.35);
+        font-size: 0.85rem;
+      }
       .alert {
         padding: 0.75rem;
         border-radius: 8px;
@@ -1196,6 +1271,13 @@ export function renderAudiencePageShell(sessionId: string): string {
           </div>
         </section>
 
+        <section id="wordcloud-section" aria-labelledby="wc-heading" style="margin-top: 1.5rem;">
+          <h2 id="wc-heading" style="font-size: 1rem;">Word Cloud</h2>
+          <div id="wordclouds-container" aria-live="polite">
+            <p style="color: var(--color-muted); font-size: 0.9rem;">No active word clouds on this slide.</p>
+          </div>
+        </section>
+
         <section aria-labelledby="qa-heading" style="margin-top: 1.5rem;">
           <h2 id="qa-heading" style="font-size: 1rem;">Ask a Question</h2>
           <form id="qa-form">
@@ -1226,9 +1308,19 @@ export function renderAudiencePageShell(sessionId: string): string {
       const slideTitle = document.getElementById('current-slide-title');
       const slideMeta = document.getElementById('current-slide-meta');
       const pollsContainer = document.getElementById('polls-container');
+      const wordcloudsContainer = document.getElementById('wordclouds-container');
       const questionsList = document.getElementById('questions-list');
       const qaInput = document.getElementById('qa-content');
       const qaCounter = document.getElementById('qa-counter');
+
+      function esc(str) {
+        return String(str ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+          .replaceAll("'", '&#39;');
+      }
 
       try {
         const stored = sessionStorage.getItem('agora-participant-token-' + sessionId);
@@ -1268,9 +1360,29 @@ export function renderAudiencePageShell(sessionId: string): string {
           }
 
           renderPolls(data.activePolls || []);
+          renderWordClouds(data.activeWordClouds || []);
           renderQuestions(data.questions || []);
         } catch {
           // ignore transient background fetch errors
+        }
+      }
+
+      async function castPollVote(pollId, selectedOptionIds) {
+        await api('/sessions/' + encodeURIComponent(sessionId) + '/polls/' + encodeURIComponent(pollId) + '/vote', {
+          method: 'POST',
+          body: JSON.stringify({ selectedOptionIds }),
+        });
+        try {
+          sessionStorage.setItem('agora-voted-' + sessionId + '-' + pollId, '1');
+        } catch {}
+        await refreshState();
+      }
+
+      function hasVotedLocally(pollId) {
+        try {
+          return Boolean(sessionStorage.getItem('agora-voted-' + sessionId + '-' + pollId));
+        } catch {
+          return false;
         }
       }
 
@@ -1285,42 +1397,121 @@ export function renderAudiencePageShell(sessionId: string): string {
           const total = poll.totalResponses || 0;
           const isClosed = poll.status === 'closed';
           const isRevealed = poll.resultsRevealed;
+          const voted = hasVotedLocally(poll.pollId);
+          const isRating = poll.type === 'rating';
+          const isMultiple = poll.type === 'multiple' || poll.type === 'multiple-choice';
 
           let html = '<div style="margin-bottom: 1rem; padding: 0.75rem; background: rgba(9,13,22,0.7); border-radius: 8px;">' +
-            '<p style="font-weight: 600; margin: 0 0 0.5rem;">' + poll.question + (isClosed ? ' (Closed)' : '') + '</p>';
+            '<p style="font-weight: 600; margin: 0 0 0.5rem;">' + esc(poll.question) + (isClosed ? ' (Closed)' : '') + '</p>';
 
-          (poll.options || []).forEach((opt) => {
-            const count = (poll.countsByOptionId && poll.countsByOptionId[opt.id]) || 0;
-            const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-            if (isRevealed || isClosed) {
+          if (isRevealed || isClosed) {
+            if (isRating && typeof poll.averageRating === 'number') {
+              const scaleMax = (poll.ratingScale && poll.ratingScale.max) || (poll.options ? poll.options.length : 5);
+              html += '<span class="rating-avg-badge">&#9733; Average: ' + poll.averageRating + ' / ' + scaleMax + ' (' + total + ' votes)</span>';
+            }
+            (poll.options || []).forEach((opt) => {
+              const count = (poll.countsByOptionId && poll.countsByOptionId[opt.id]) || 0;
+              const pct = total > 0 ? Math.round((count / total) * 100) : 0;
               html += '<div style="margin-top: 0.5rem; font-size: 0.85rem;">' +
                 '<div style="display: flex; justify-content: space-between;">' +
-                  '<span>' + opt.label + '</span><span>' + count + ' (' + pct + '%)</span>' +
+                  '<span>' + esc(opt.label || opt.id) + '</span><span>' + count + ' (' + pct + '%)</span>' +
                 '</div>' +
                 '<div class="poll-bar"><div class="poll-bar-fill" style="width: ' + pct + '%;"></div></div>' +
               '</div>';
-            } else {
-              html += '<button type="button" class="poll-choice-btn" data-poll-id="' + poll.pollId + '" data-option-id="' + opt.id + '">' +
-                opt.label +
-              '</button>';
+            });
+          } else if (voted) {
+            html += '<p style="color: var(--color-muted); font-size: 0.85rem; margin: 0;">Vote recorded — waiting for results.</p>';
+          } else if (isRating) {
+            html += '<div class="rating-scale-row">' +
+              (poll.options || []).map((opt) =>
+                '<button type="button" class="rating-btn" data-poll-id="' + esc(poll.pollId) + '" data-option-id="' + esc(opt.id) + '">' + esc(opt.id) + '</button>'
+              ).join('') +
+            '</div>';
+            if (poll.ratingScale && (poll.ratingScale.minLabel || poll.ratingScale.maxLabel)) {
+              html += '<div class="rating-labels"><span>' + esc(poll.ratingScale.minLabel || '') + '</span><span>' + esc(poll.ratingScale.maxLabel || '') + '</span></div>';
             }
-          });
+          } else if (isMultiple) {
+            html += '<form class="multi-poll-form" data-poll-id="' + esc(poll.pollId) + '">' +
+              (poll.options || []).map((opt) =>
+                '<label class="poll-checkbox-row"><input type="checkbox" value="' + esc(opt.id) + '" /> <span>' + esc(opt.label || opt.id) + '</span></label>'
+              ).join('') +
+              '<button type="submit" class="btn-primary" style="margin-top: 0.6rem;">Submit Vote</button></form>';
+          } else {
+            (poll.options || []).forEach((opt) => {
+              html += '<button type="button" class="poll-choice-btn" data-poll-id="' + esc(poll.pollId) + '" data-option-id="' + esc(opt.id) + '">' +
+                esc(opt.label || opt.id) +
+              '</button>';
+            });
+          }
 
           html += '</div>';
           return html;
         }).join('');
 
-        pollsContainer.querySelectorAll('.poll-choice-btn').forEach((btn) => {
+        pollsContainer.querySelectorAll('.poll-choice-btn, .rating-btn').forEach((btn) => {
           btn.addEventListener('click', async () => {
             const pollId = btn.getAttribute('data-poll-id');
             const optionId = btn.getAttribute('data-option-id');
             try {
-              await api('/sessions/' + encodeURIComponent(sessionId) + '/polls/' + encodeURIComponent(pollId) + '/vote', {
+              await castPollVote(pollId, [optionId]);
+            } catch (err) {
+              alert(err.message);
+            }
+          });
+        });
+
+        pollsContainer.querySelectorAll('.multi-poll-form').forEach((form) => {
+          form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const pollId = form.getAttribute('data-poll-id');
+            const checked = Array.from(form.querySelectorAll('input[type="checkbox"]:checked')).map((el) => el.value);
+            if (checked.length === 0) {
+              alert('Select at least one option.');
+              return;
+            }
+            try {
+              await castPollVote(pollId, checked);
+            } catch (err) {
+              alert(err.message);
+            }
+          });
+        });
+      }
+
+      function renderWordClouds(wordClouds) {
+        const slideWcs = wordClouds.filter((wc) => wc.slideId === currentSlideId && wc.status === 'open');
+        if (slideWcs.length === 0) {
+          wordcloudsContainer.innerHTML = '<p style="color: var(--color-muted); font-size: 0.9rem;">No active word clouds on this slide.</p>';
+          return;
+        }
+        wordcloudsContainer.innerHTML = slideWcs.map((wc) => {
+          const chips = (wc.terms || []).slice(0, 12).map((t) =>
+            '<span class="wc-chip">' + esc(t.term) + ' <strong>(' + t.count + ')</strong></span>'
+          ).join('');
+          return '<div style="margin-bottom: 0.75rem; padding: 0.75rem; background: rgba(9,13,22,0.7); border-radius: 8px;">' +
+            '<p style="font-weight: 600; margin: 0 0 0.5rem;">' + esc(wc.prompt || 'Share a word') + '</p>' +
+            '<form class="wc-submit-form" data-prompt-id="' + esc(wc.promptId) + '" style="display: flex; gap: 0.5rem;">' +
+              '<input type="text" maxlength="60" placeholder="Enter a word or short phrase..." required style="margin-bottom: 0; flex: 1;" />' +
+              '<button type="submit" class="btn-primary" style="width: auto; padding: 0 1rem;">Send</button>' +
+            '</form>' +
+            (chips ? '<div class="wc-chips">' + chips + '</div>' : '') +
+          '</div>';
+        }).join('');
+
+        wordcloudsContainer.querySelectorAll('.wc-submit-form').forEach((form) => {
+          form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const promptId = form.getAttribute('data-prompt-id');
+            const input = form.querySelector('input');
+            const term = input ? input.value.trim() : '';
+            if (!term) return;
+            try {
+              await api('/sessions/' + encodeURIComponent(sessionId) + '/wordclouds/' + encodeURIComponent(promptId) + '/submit', {
                 method: 'POST',
-                body: JSON.stringify({ selectedOptionId: optionId }),
+                body: JSON.stringify({ term }),
               });
-              btn.textContent += ' ✓';
-              btn.disabled = true;
+              if (input) input.value = '';
+              await refreshState();
             } catch (err) {
               alert(err.message);
             }
@@ -1338,10 +1529,10 @@ export function renderAudiencePageShell(sessionId: string): string {
         questionsList.innerHTML = slideQuestions.map((q) => {
           return '<div class="question-item">' +
             '<div>' +
-              '<p class="question-text">' + q.content + '</p>' +
-              '<span class="question-author">' + (q.authorName || 'Anonymous') + '</span>' +
+              '<p class="question-text">' + esc(q.content) + '</p>' +
+              '<span class="question-author">' + esc(q.participantName || 'Anonymous') + '</span>' +
             '</div>' +
-            '<button type="button" class="upvote-btn" data-qid="' + q.id + '">' +
+            '<button type="button" class="upvote-btn" data-qid="' + esc(q.id) + '">' +
               '&and; <span>' + (q.upvotes || 0) + '</span>' +
             '</button>' +
           '</div>';
@@ -1733,7 +1924,9 @@ export function renderProjectorDeckPageShell(
         user-select: none;
         animation: floatUpAndFade 3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
       }
-      #poll-overlay {
+      #poll-overlay,
+      #wordcloud-overlay,
+      #qa-overlay {
         position: fixed;
         inset: 0;
         background: rgba(5, 7, 13, 0.85);
@@ -1742,6 +1935,52 @@ export function renderProjectorDeckPageShell(
         place-items: center;
         z-index: 70;
         padding: 1.5rem;
+      }
+      .hud-qa-btn {
+        background: rgba(59, 130, 246, 0.2);
+        border: 1px solid rgba(59, 130, 246, 0.45);
+        color: #f8fafc;
+        border-radius: 10px;
+        padding: 0.35rem 0.65rem;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .poll-avg-callout {
+        margin-bottom: 1rem;
+        padding: 0.65rem 1rem;
+        border-radius: 12px;
+        background: rgba(59, 130, 246, 0.16);
+        border: 1px solid rgba(59, 130, 246, 0.4);
+        color: #93c5fd;
+        font-size: 1.15rem;
+        font-weight: 700;
+      }
+      .wc-cloud {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        align-items: baseline;
+        justify-content: center;
+        padding: 1rem 0;
+      }
+      .wc-word {
+        padding: 0.3rem 0.8rem;
+        border-radius: 999px;
+        background: rgba(59, 130, 246, 0.18);
+        border: 1px solid rgba(59, 130, 246, 0.35);
+        color: #e2e8f0;
+        font-weight: 700;
+      }
+      .qa-proj-item {
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid var(--color-border);
+        border-radius: 12px;
+        padding: 0.85rem 1rem;
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        align-items: center;
       }
       .poll-modal-card {
         background: #0f172a;
@@ -1834,6 +2073,9 @@ export function renderProjectorDeckPageShell(
         <span>👥</span>
         <span id="attendee-count">${session.connectedParticipants || 0}</span>
       </div>
+      <button type="button" id="btn-toggle-qa" class="hud-qa-btn" aria-label="Toggle audience Q&amp;A">
+        💬 <span id="qa-count">0</span>
+      </button>
     </aside>
 
     <div id="poll-overlay" role="dialog" aria-modal="true" aria-labelledby="poll-modal-title">
@@ -1842,8 +2084,30 @@ export function renderProjectorDeckPageShell(
           <h2 id="poll-modal-title" class="poll-modal-title">Live Poll Results</h2>
           <button id="btn-close-poll" class="poll-close-btn" aria-label="Close poll results">&times;</button>
         </div>
+        <div id="poll-avg-callout" class="poll-avg-callout" hidden></div>
         <ul id="poll-modal-options" class="poll-options-list"></ul>
         <footer id="poll-modal-footer" class="poll-modal-footer">Total Votes: 0</footer>
+      </div>
+    </div>
+
+    <div id="wordcloud-overlay" role="dialog" aria-modal="true" aria-labelledby="wc-modal-title">
+      <div class="poll-modal-card">
+        <div class="poll-modal-header">
+          <h2 id="wc-modal-title" class="poll-modal-title">Live Word Cloud</h2>
+          <button id="btn-close-wc" class="poll-close-btn" aria-label="Close word cloud">&times;</button>
+        </div>
+        <div id="wc-modal-cloud" class="wc-cloud"></div>
+        <footer id="wc-modal-footer" class="poll-modal-footer">Submissions: 0</footer>
+      </div>
+    </div>
+
+    <div id="qa-overlay" role="dialog" aria-modal="true" aria-labelledby="qa-modal-title">
+      <div class="poll-modal-card">
+        <div class="poll-modal-header">
+          <h2 id="qa-modal-title" class="poll-modal-title">Audience Q&amp;A</h2>
+          <button id="btn-close-qa" class="poll-close-btn" aria-label="Close Q&amp;A">&times;</button>
+        </div>
+        <ul id="qa-modal-list" class="poll-options-list"></ul>
       </div>
     </div>
 
@@ -1852,15 +2116,36 @@ export function renderProjectorDeckPageShell(
       const presentationId = ${safePresId};
       const frame = document.getElementById('projector-deck-frame');
       const attendeeCountEl = document.getElementById('attendee-count');
+      const qaCountEl = document.getElementById('qa-count');
       const reactionStream = document.getElementById('reaction-stream');
       const pollOverlay = document.getElementById('poll-overlay');
       const pollTitleEl = document.getElementById('poll-modal-title');
+      const pollAvgEl = document.getElementById('poll-avg-callout');
       const pollOptionsEl = document.getElementById('poll-modal-options');
       const pollFooterEl = document.getElementById('poll-modal-footer');
       const closePollBtn = document.getElementById('btn-close-poll');
+      const wcOverlay = document.getElementById('wordcloud-overlay');
+      const wcTitleEl = document.getElementById('wc-modal-title');
+      const wcCloudEl = document.getElementById('wc-modal-cloud');
+      const wcFooterEl = document.getElementById('wc-modal-footer');
+      const qaOverlay = document.getElementById('qa-overlay');
+      const qaListEl = document.getElementById('qa-modal-list');
+      let liveQuestions = [];
 
-      closePollBtn.addEventListener('click', () => {
-        pollOverlay.style.display = 'none';
+      function esc(str) {
+        return String(str ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+          .replaceAll("'", '&#39;');
+      }
+
+      closePollBtn.addEventListener('click', () => { pollOverlay.style.display = 'none'; });
+      document.getElementById('btn-close-wc').addEventListener('click', () => { wcOverlay.style.display = 'none'; });
+      document.getElementById('btn-close-qa').addEventListener('click', () => { qaOverlay.style.display = 'none'; });
+      document.getElementById('btn-toggle-qa').addEventListener('click', () => {
+        qaOverlay.style.display = qaOverlay.style.display === 'grid' ? 'none' : 'grid';
       });
 
       function renderPollResults(data) {
@@ -1872,6 +2157,13 @@ export function renderProjectorDeckPageShell(
 
         pollTitleEl.textContent = summary.question || 'Live Poll Results';
         pollFooterEl.textContent = 'Total Responses: ' + totalVotes;
+        if (summary.type === 'rating' && typeof summary.averageRating === 'number') {
+          const maxScale = (summary.ratingScale && summary.ratingScale.max) || options.length || 5;
+          pollAvgEl.hidden = false;
+          pollAvgEl.textContent = 'Average Rating: ★ ' + summary.averageRating + ' / ' + maxScale;
+        } else {
+          pollAvgEl.hidden = true;
+        }
 
         const optionEntries = options.length > 0
           ? options.map(opt => ({ id: opt.id, label: opt.label || opt.text || opt.id, count: counts[opt.id] || 0 }))
@@ -1882,7 +2174,7 @@ export function renderProjectorDeckPageShell(
           const pct = totalVotes > 0 ? Math.round((item.count / total) * 100) : 0;
           return '<li class="poll-option-row">' +
             '<div class="poll-option-meta">' +
-              '<span>' + item.label + '</span>' +
+              '<span>' + esc(item.label) + '</span>' +
               '<span>' + item.count + ' (' + pct + '%)</span>' +
             '</div>' +
             '<div class="poll-bar-track">' +
@@ -1893,6 +2185,61 @@ export function renderProjectorDeckPageShell(
 
         pollOverlay.style.display = 'grid';
       }
+
+      function renderWordCloudOverlay(wc) {
+        if (!wc) return;
+        if (wc.status === 'closed' && (!wc.terms || wc.terms.length === 0)) {
+          wcOverlay.style.display = 'none';
+          return;
+        }
+        wcTitleEl.textContent = wc.prompt || 'Live Word Cloud';
+        wcFooterEl.textContent = 'Submissions: ' + (wc.totalSubmissions || 0) + (wc.status === 'closed' ? ' (Closed)' : '');
+        const terms = wc.terms || [];
+        if (terms.length === 0) {
+          wcCloudEl.innerHTML = '<p style="color: var(--color-muted);">Waiting for audience submissions...</p>';
+        } else {
+          const maxCount = Math.max(1, terms[0].count || 1);
+          wcCloudEl.innerHTML = terms.slice(0, 24).map((t) => {
+            const scale = 1 + (t.count / maxCount) * 1.15;
+            return '<span class="wc-word" style="font-size: ' + scale.toFixed(2) + 'rem;">' + esc(t.term) + ' (' + t.count + ')</span>';
+          }).join('');
+        }
+        if (wc.status === 'open' || (wc.totalSubmissions || 0) > 0) {
+          wcOverlay.style.display = 'grid';
+        }
+      }
+
+      function renderQaOverlay() {
+        const pending = liveQuestions.filter((q) => q.status !== 'dismissed');
+        qaCountEl.textContent = String(pending.length);
+        if (pending.length === 0) {
+          qaListEl.innerHTML = '<li style="color: var(--color-muted);">No audience questions yet.</li>';
+          return;
+        }
+        const sorted = [...pending].sort((a, b) => (b.upvotes || 0) - (a.upvotes || 0));
+        qaListEl.innerHTML = sorted.slice(0, 8).map((q) =>
+          '<li class="qa-proj-item">' +
+            '<div><div style="font-weight: 600;">' + esc(q.content) + '</div>' +
+            '<div style="font-size: 0.8rem; color: var(--color-muted);">' + esc(q.participantName || 'Anonymous') + ' · ' + esc(q.status) + '</div></div>' +
+            '<span style="font-weight: 700; color: #93c5fd;">▲ ' + (q.upvotes || 0) + '</span>' +
+          '</li>'
+        ).join('');
+      }
+
+      fetch('/api/v1/sessions/' + encodeURIComponent(sessionId))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data) return;
+          if (Array.isArray(data.questions)) {
+            liveQuestions = data.questions;
+            renderQaOverlay();
+          }
+          if (Array.isArray(data.activeWordClouds)) {
+            const openWc = data.activeWordClouds.find((w) => w.status === 'open');
+            if (openWc) renderWordCloudOverlay(openWc);
+          }
+        })
+        .catch(() => {});
 
       function spawnReaction(emoji) {
         if (!emoji) return;
@@ -1961,6 +2308,17 @@ export function renderProjectorDeckPageShell(
               if (event.payload && event.payload.resultsRevealed) {
                 renderPollResults(event.payload);
               }
+            } else if (event.type === 'wordcloud.updated' && event.payload) {
+              renderWordCloudOverlay(event.payload);
+            } else if (event.type === 'question.submitted' && event.payload) {
+              liveQuestions = liveQuestions.filter((q) => q.id !== event.payload.id).concat(event.payload);
+              renderQaOverlay();
+            } else if (event.type === 'question.updated' && event.payload) {
+              liveQuestions = liveQuestions.map((q) => (q.id === event.payload.id ? { ...q, ...event.payload } : q));
+              renderQaOverlay();
+            } else if (event.type === 'question.upvoted' && event.payload) {
+              liveQuestions = liveQuestions.map((q) => (q.id === event.payload.questionId ? { ...q, upvotes: event.payload.voteCount ?? event.payload.upvotes ?? q.upvotes } : q));
+              renderQaOverlay();
             } else if (event.type === 'session.joined' && event.payload) {
               if (typeof event.payload.connectedParticipants === 'number') {
                 attendeeCountEl.textContent = String(event.payload.connectedParticipants);

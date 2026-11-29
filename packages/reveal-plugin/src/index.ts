@@ -954,10 +954,18 @@ export class PollSlideController {
     typeBadge.textContent =
       poll.type === 'binary'
         ? 'Binary (Yes/No)'
-        : poll.type === 'multiple' || poll.type === 'multiple-choice'
-          ? 'Multiple Choice'
-          : 'Single Choice';
+        : poll.type === 'rating'
+          ? 'Rating Scale'
+          : poll.type === 'multiple' || poll.type === 'multiple-choice'
+            ? 'Multiple Choice'
+            : 'Single Choice';
     meta.appendChild(typeBadge);
+    if (poll.type === 'rating' && isRevealed && summary?.averageRating !== undefined) {
+      const avgBadge = document.createElement('span');
+      avgBadge.className = 'poll-average-badge';
+      avgBadge.textContent = `Average: ${summary.averageRating} / ${poll.ratingScale?.max ?? poll.options.length}`;
+      meta.appendChild(avgBadge);
+    }
     header.appendChild(meta);
     wrapper.appendChild(header);
 

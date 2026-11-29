@@ -14,11 +14,15 @@ import {
   aggregateReactionCounts,
   aggregateWordCloudSubmissions,
   batchAggregateReactions,
+  buildRatingPollOptions,
   bumpRevision,
   canDownloadFullPdf,
   canDownloadSlidePng,
+  compileDeckToRevealHtml,
   completeSession,
+  computeRatingAverage,
   createAudienceQuestion,
+  createDefaultDeckDocument,
   createLiveSession,
   createPresentation,
   createSlideReactionSummary,
@@ -26,12 +30,14 @@ import {
   editPresentationSlide,
   emptyReactionCounts,
   evaluateAdaptiveNavigationRules,
+  extractDeckDocumentFromHtml,
   getSoloNavigableSlides,
   isQuestionUpvotedBy,
   isSlideRevealed,
   isValidReaction,
   navigatePresenterSlide,
   navigateSoloMode,
+  normalizeDeckSlides,
   normalizeWordCloudTerm,
   parseRevealDeckHtml,
   recordPollVote,
@@ -796,12 +802,62 @@ describe('Domain Logic — SPEC-001 through SPEC-024', () => {
 
       const agg = aggregateWordCloudSubmissions(prompt, submissions);
 
+      expect(agg.prompt).toBe('One word to describe edge compute');
       expect(agg.totalSubmissions).toBe(6);
       expect(agg.terms).toEqual([
         { term: 'fast', count: 3 },
         { term: 'scalable', count: 2 },
         { term: 'resilient', count: 1 },
       ]);
+    });
+  });
+
+  describe('Rating scale polls', () => {
+    it('builds default 1..5 and custom 1..10 rating options with endpoint labels', () => {
+      const def = buildRatingPollOptions();
+      expect(def.ratingScale).toEqual({ min: 1, max: 5, minLabel: undefined, maxLabel: undefined });
+      expect(def.options.map((o) => o.id)).toEqual(['1', '2', '3', '4', '5']);
+
+      const custom = buildRatingPollOptions({
+        min: 1,
+        max: 10,
+        minLabel: 'Poor',
+        maxLabel: 'Outstanding',
+      });
+      expect(custom.options).toHaveLength(10);
+      expect(custom.options[0]).toEqual({ id: '1', label: '1 — Poor' });
+      expect(custom.options[9]).toEqual({ id: '10', label: '10 — Outstanding' });
+      expect(() => buildRatingPollOptions({ min: 5, max: 3 })).toThrow(/Rating scale requires/);
+      expect(() => buildRatingPollOptions({ min: 1, max: 15 })).toThrow(/Rating scale requires/);
+    });
+
+    it('computes weighted average rating and enforces single selection on rating votes', () => {
+      const { options, ratingScale } = buildRatingPollOptions();
+      const poll: PollDefinition = {
+        id: 'poll-rate-1',
+        sessionId: 'sess-1',
+        slideId: 'slide-1',
+        question: 'Rate this session',
+        type: 'rating',
+        options,
+        ratingScale,
+        status: 'open',
+        resultsRevealed: false,
+      };
+
+      const v1 = recordPollVote(poll, {}, 'part-1', ['5']);
+      expect(v1.optionIds).toEqual(['5']);
+      expect(() => recordPollVote(poll, {}, 'part-2', ['3', '4'])).toThrow(
+        "Poll type 'rating' requires exactly one selection",
+      );
+      expect(() => recordPollVote(poll, { 'part-1': ['5'] }, 'part-1', ['4'])).toThrow(
+        'Participant has already voted in this poll',
+      );
+
+      expect(
+        computeRatingAverage({ '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }, options),
+      ).toBeUndefined();
+      expect(computeRatingAverage({ '1': 0, '2': 0, '3': 1, '4': 1, '5': 2 }, options)).toBe(4.25);
     });
   });
 
@@ -1016,6 +1072,87 @@ describe('Domain Logic — SPEC-001 through SPEC-024', () => {
         verticalIndex: 0,
         order: 0,
       });
+    });
+  });
+
+  describe('2D Reveal.js Deck Editor Compiler (normalize, compile, extract)', () => {
+    it('compacts sparse 2D coordinates, deduplicates IDs, and derives titles', () => {
+      const { slides, metadata } = normalizeDeckSlides(
+        [
+          {
+            id: 'intro',
+            title: '',
+            horizontalIndex: 3,
+            verticalIndex: 5,
+            format: 'markdown',
+            content: '# Edge Keynote',
+          },
+          {
+            id: 'intro',
+            title: 'Sub Topic',
+            horizontalIndex: 3,
+            verticalIndex: 9,
+            format: 'html',
+            content: '<p>Details</p>',
+          },
+          {
+            id: 'qa',
+            title: 'Live Q&A',
+            horizontalIndex: 7,
+            verticalIndex: 0,
+            format: 'markdown',
+            content: '## Ask anything',
+            isQaSlide: true,
+          },
+        ],
+        'pres-2d',
+      );
+
+      expect(slides.map((s) => [s.id, s.horizontalIndex, s.verticalIndex])).toEqual([
+        ['intro', 0, 0],
+        ['intro-2', 0, 1],
+        ['qa', 1, 0],
+      ]);
+      expect(slides[0]?.title).toBe('Edge Keynote');
+      expect(metadata[2]).toMatchObject({
+        id: 'qa',
+        presentationId: 'pres-2d',
+        horizontalIndex: 1,
+        verticalIndex: 0,
+        order: 2,
+        isQaSlide: true,
+      });
+    });
+
+    it('compiles 2D nested sections, speaker notes, Q&A attributes, and escapes unsafe tags', () => {
+      const doc = createDefaultDeckDocument('4-Direction Talk');
+      doc.theme = 'moon';
+      doc.transition = 'convex';
+      doc.slides[0]!.content = '# Welcome\n\n</textarea><script>alert(1)</script>';
+      doc.slides[0]!.notes = 'Speak slowly';
+
+      const html = compileDeckToRevealHtml(doc);
+      expect(html).toContain('/dist/theme/moon.css');
+      expect(html).toContain("transition: 'convex'");
+      expect(html).toContain('&lt;/textarea');
+      expect(html).toContain('Note:\nSpeak slowly');
+      expect(html).toContain('data-component="audience-qa"');
+
+      // Column 1 has vertical stack (2 nested sections inside outer <section>)
+      const parsed = parseRevealDeckHtml(html, 'pres-compiled');
+      expect(parsed.slides).toHaveLength(4);
+      expect(parsed.slides.map((s) => [s.horizontalIndex, s.verticalIndex])).toEqual([
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [2, 0],
+      ]);
+
+      const roundTripped = extractDeckDocumentFromHtml(html, 'Fallback');
+      expect(roundTripped.theme).toBe('moon');
+      expect(roundTripped.slides).toHaveLength(4);
+      expect(roundTripped.slides[0]?.notes).toBe('Speak slowly');
+      expect(roundTripped.slides[3]?.isQaSlide).toBe(true);
     });
   });
 });

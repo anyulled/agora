@@ -122,7 +122,7 @@ export function parseRevealDeckHtml(html: string, presentationId = ''): ParseRev
     const fallbackId = `slide-${currentOrder + 1}`;
     const id = dataSlideId?.trim() || idAttr?.trim() || fallbackId;
 
-    const dataTitle = getAttribute(tag, 'data-title');
+    const dataTitle = getAttribute(tag, 'data-title') ?? getAttribute(tag, 'data-slide-title');
     const heading = extractHeading(content);
     const fallbackTitle = `Slide ${currentOrder + 1}`;
     const title = dataTitle?.trim() || heading || fallbackTitle;

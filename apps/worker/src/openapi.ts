@@ -60,6 +60,27 @@ const pollStatusOperation = (action: 'open' | 'close') => ({
   },
 });
 
+const wordCloudStatusOperation = (action: 'open' | 'close' | 'reset') => ({
+  parameters: [
+    pathParam('id', 'Session identifier'),
+    pathParam('promptId', 'Word cloud prompt identifier'),
+  ],
+  post: {
+    tags: ['Interactions'],
+    operationId: `${action}WordCloud`,
+    summary:
+      action === 'reset'
+        ? 'Clear all submissions for a word cloud prompt (SPEC-021)'
+        : `${action === 'open' ? 'Open' : 'Close'} a word cloud prompt (SPEC-021)`,
+    security: presenterSec,
+    responses: {
+      '200': jsonRes(`Updated word cloud aggregate (${action})`, ref('WordCloudAggregate')),
+      '403': errRes('Unauthorized presenter'),
+      '404': errRes('Word cloud prompt not found'),
+    },
+  },
+});
+
 export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
   openapi: '3.1.0',
   info: {
@@ -274,6 +295,48 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
           '401': errRes('Unauthorized admin'),
           '404': errRes('Presentation not found'),
           '409': errRes('Revision mismatch conflict'),
+        },
+      },
+    },
+    '/api/v1/presentations/{id}/editor': {
+      parameters: [pathParam('id', 'Presentation identifier')],
+      get: {
+        tags: ['Presentations'],
+        operationId: 'getPresentationEditor',
+        summary: 'Load 2D Reveal.js deck document and uploaded images for the built-in studio',
+        security: adminSec,
+        responses: {
+          '200': jsonRes('Editable 2D deck document and assets', ref('DeckEditorResponse')),
+          '401': errRes('Unauthorized admin'),
+          '404': errRes('Presentation not found'),
+        },
+      },
+      put: {
+        tags: ['Presentations'],
+        operationId: 'savePresentationEditor',
+        summary: 'Compile and save a 2D Reveal.js deck document, bumping presentation revision',
+        security: adminSec,
+        requestBody: jsonBody(ref('DeckDocument')),
+        responses: {
+          '200': jsonRes('Compiled and saved presentation', ref('DeckEditorResponse')),
+          '400': errRes('Invalid deck document'),
+          '401': errRes('Unauthorized admin'),
+          '404': errRes('Presentation not found'),
+        },
+      },
+    },
+    '/api/v1/presentations/{id}/deck-assets': {
+      parameters: [pathParam('id', 'Presentation identifier')],
+      post: {
+        tags: ['Presentations'],
+        operationId: 'uploadDeckImageAsset',
+        summary: 'Upload a slide image into the presentation R2 deck/images folder',
+        security: adminSec,
+        responses: {
+          '201': jsonRes('Uploaded deck image metadata', ref('DeckAssetUploadResponse')),
+          '400': errRes('Invalid image payload'),
+          '401': errRes('Unauthorized admin'),
+          '404': errRes('Presentation not found'),
         },
       },
     },
@@ -582,14 +645,15 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
         security: presenterSec,
         requestBody: jsonBody({
           type: 'object',
-          required: ['slideId', 'question', 'options'],
+          required: ['slideId', 'question'],
           properties: {
             slideId: { type: 'string' },
             question: { type: 'string' },
             type: {
               type: 'string',
-              enum: ['single', 'single-choice', 'multiple', 'multiple-choice', 'binary'],
+              enum: ['single', 'single-choice', 'multiple', 'multiple-choice', 'binary', 'rating'],
             },
+            ratingScale: ref('RatingScaleConfig'),
             status: { type: 'string', enum: ['draft', 'open'] },
             options: {
               type: 'array',
@@ -681,6 +745,19 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
     },
     '/api/v1/sessions/{id}/wordclouds': {
       parameters: [pathParam('id', 'Session identifier')],
+      get: {
+        tags: ['Interactions'],
+        operationId: 'listWordClouds',
+        summary: 'List word cloud prompts accessible in a session (SPEC-021)',
+        security: presenterOrPublicSec,
+        responses: {
+          '200': jsonRes('Word cloud aggregates accessible to the caller', {
+            type: 'array',
+            items: ref('WordCloudAggregate'),
+          }),
+          '404': errRes('Session not found'),
+        },
+      },
       post: {
         tags: ['Interactions'],
         operationId: 'createWordCloud',
@@ -689,7 +766,11 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
         requestBody: jsonBody({
           type: 'object',
           required: ['slideId', 'prompt'],
-          properties: { slideId: { type: 'string' }, prompt: { type: 'string' } },
+          properties: {
+            slideId: { type: 'string' },
+            prompt: { type: 'string' },
+            status: { type: 'string', enum: ['draft', 'open'] },
+          },
         }),
         responses: {
           '201': jsonRes('Created word cloud prompt', ref('WordCloudPrompt')),
@@ -698,6 +779,9 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
         },
       },
     },
+    '/api/v1/sessions/{id}/wordclouds/{promptId}/open': wordCloudStatusOperation('open'),
+    '/api/v1/sessions/{id}/wordclouds/{promptId}/close': wordCloudStatusOperation('close'),
+    '/api/v1/sessions/{id}/wordclouds/{promptId}/reset': wordCloudStatusOperation('reset'),
     '/api/v1/sessions/{id}/wordclouds/{promptId}/submit': {
       parameters: [
         pathParam('id', 'Session identifier'),
@@ -875,6 +959,62 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
           syncedAt: { type: 'string', format: 'date-time' },
         },
       },
+      EditorSlide: {
+        type: 'object',
+        required: ['id', 'title', 'horizontalIndex', 'verticalIndex', 'format', 'content'],
+        properties: {
+          id: { type: 'string' },
+          title: { type: 'string' },
+          horizontalIndex: { type: 'integer', minimum: 0 },
+          verticalIndex: { type: 'integer', minimum: 0 },
+          format: { type: 'string', enum: ['markdown', 'html'] },
+          content: { type: 'string' },
+          notes: { type: 'string' },
+          backgroundColor: { type: 'string' },
+          backgroundImage: { type: 'string' },
+          transition: {
+            type: 'string',
+            enum: ['slide', 'fade', 'convex', 'concave', 'zoom', 'none'],
+          },
+          isQaSlide: { type: 'boolean' },
+        },
+      },
+      DeckDocument: {
+        type: 'object',
+        required: ['slides'],
+        properties: {
+          title: { type: 'string' },
+          theme: { type: 'string' },
+          transition: {
+            type: 'string',
+            enum: ['slide', 'fade', 'convex', 'concave', 'zoom', 'none'],
+          },
+          customCss: { type: 'string' },
+          slides: { type: 'array', items: ref('EditorSlide') },
+        },
+      },
+      DeckAssetUploadResponse: {
+        type: 'object',
+        required: ['filename', 'relativePath', 'url', 'contentType', 'byteSize'],
+        properties: {
+          filename: { type: 'string' },
+          relativePath: { type: 'string' },
+          url: { type: 'string' },
+          contentType: { type: 'string' },
+          byteSize: { type: 'integer' },
+        },
+      },
+      DeckEditorResponse: {
+        type: 'object',
+        required: ['presentation', 'document'],
+        properties: {
+          presentation: ref('Presentation'),
+          document: ref('DeckDocument'),
+          images: { type: 'array', items: ref('DeckAssetUploadResponse') },
+          slides: { type: 'array', items: ref('SlideMetadata') },
+          deckUrl: { type: 'string' },
+        },
+      },
       AssetManifestEntry: {
         type: 'object',
         required: [
@@ -950,6 +1090,16 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
           createdAt: { type: 'string', format: 'date-time' },
         },
       },
+      RatingScaleConfig: {
+        type: 'object',
+        required: ['min', 'max'],
+        properties: {
+          min: { type: 'integer', minimum: 0 },
+          max: { type: 'integer', minimum: 1 },
+          minLabel: { type: 'string' },
+          maxLabel: { type: 'string' },
+        },
+      },
       PollDefinition: {
         type: 'object',
         required: ['id', 'sessionId', 'slideId', 'question', 'type', 'options', 'status'],
@@ -960,9 +1110,10 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
           question: { type: 'string' },
           type: {
             type: 'string',
-            enum: ['single', 'single-choice', 'multiple', 'multiple-choice', 'binary'],
+            enum: ['single', 'single-choice', 'multiple', 'multiple-choice', 'binary', 'rating'],
           },
           options: { type: 'array', items: { type: 'object' } },
+          ratingScale: ref('RatingScaleConfig'),
           status: { type: 'string', enum: ['draft', 'open', 'closed', 'revealed'] },
           resultsRevealed: { type: 'boolean' },
         },
@@ -989,9 +1140,11 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
           question: { type: 'string' },
           type: {
             type: 'string',
-            enum: ['single', 'single-choice', 'multiple', 'multiple-choice', 'binary'],
+            enum: ['single', 'single-choice', 'multiple', 'multiple-choice', 'binary', 'rating'],
           },
           options: { type: 'array', items: { type: 'object' } },
+          ratingScale: ref('RatingScaleConfig'),
+          averageRating: { type: 'number' },
         },
       },
       NavigationRuleInput: {
@@ -1066,6 +1219,7 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
         properties: {
           promptId: { type: 'string' },
           slideId: { type: 'string' },
+          prompt: { type: 'string' },
           status: { type: 'string' },
           totalSubmissions: { type: 'integer' },
           terms: {

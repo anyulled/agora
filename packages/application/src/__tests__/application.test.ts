@@ -565,10 +565,47 @@ describe('AgoraPlatformService — End-to-End Workflows', () => {
       const agg = service.submitWordCloudTerm('sess-1', 'wc-1', 'part-3', 'Distributed');
 
       expect(agg.totalSubmissions).toBe(3);
+      expect(agg.prompt).toBe('What comes to mind when you hear Durable Objects?');
       expect(agg.terms).toEqual([
         { term: 'persistence', count: 2 },
         { term: 'distributed', count: 1 },
       ]);
+
+      const resetAgg = service.resetWordCloud('sess-1', 'wc-1', 'presenter');
+      expect(resetAgg.totalSubmissions).toBe(0);
+      expect(resetAgg.terms).toEqual([]);
+    });
+
+    it('creates rating scale polls with auto-generated options and computes averageRating', () => {
+      const service = createTestService();
+      service.createPresentation({
+        id: 'pres-app-rating',
+        title: 'Rating Deck',
+        endingSlideId: 'slide-conclusion',
+        branding: { colors: { primary: '#f6821f' } },
+        slides,
+      });
+      service.createSession('pres-app-rating', 'sess-r', 'https://agora.live', 'presenter');
+
+      const poll = service.createPoll(
+        'sess-r',
+        {
+          id: 'poll-rating-1',
+          sessionId: 'sess-r',
+          slideId: 'slide-arch',
+          question: 'How clear was the architecture?',
+          type: 'rating',
+          options: [],
+          ratingScale: { min: 1, max: 5, minLabel: 'Unclear', maxLabel: 'Crystal clear' },
+        },
+        'presenter',
+      );
+      expect(poll.options).toHaveLength(5);
+      service.openPoll('sess-r', poll.id, 'presenter');
+      service.votePoll('sess-r', poll.id, 'p1', ['5']);
+      const summary = service.votePoll('sess-r', poll.id, 'p2', ['4']);
+      expect(summary.averageRating).toBe(4.5);
+      expect(summary.ratingScale?.maxLabel).toBe('Crystal clear');
     });
   });
 

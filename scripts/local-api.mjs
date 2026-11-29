@@ -7,7 +7,7 @@ const port = Number(process.env.AGORA_API_PORT || 8787);
 const webPort = Number(process.env.AGORA_WEB_PORT || 5173);
 const apiOrigin = `http://127.0.0.1:${port}`;
 const webOrigin = `http://127.0.0.1:${webPort}`;
-const maxBodyBytes = 1_000_000;
+const maxBodyBytes = 25_000_000;
 
 function resolveLocalRequestUrl(requestTarget) {
   if (typeof requestTarget !== 'string' || !requestTarget.startsWith('/')) return null;
@@ -29,6 +29,7 @@ const vite = await createViteServer({
   configFile: false,
   appType: 'custom',
   logLevel: 'error',
+  optimizeDeps: { noDiscovery: true },
   server: { middlewareMode: true, hmr: false },
 });
 const { createAgoraWorkerApp, createLocalCloudflareEnv } = await vite.ssrLoadModule(

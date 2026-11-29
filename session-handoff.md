@@ -1,51 +1,32 @@
 # Agora Session Handoff
 
 ## Verified Now
-- Phase 4 (Hosted Projector Deck Integration) and Phase 5 (GitHub Repository Sync) successfully implemented and verified.
-- Hosted Projector Screen Integration (`GET /projector/:sessionId`):
-  - Detects presentations with uploaded Reveal.js decks (`hasUploadedDeck`).
-  - Renders full-screen interactive Reveal.js deck framed seamlessly at `/deck/:presentationId/index.html?sessionId=:sessionId&role=projection`.
-  - Real-time slide transition synchronization over WebSocket (`slide.changed` event triggers `Reveal.slide()`).
-  - Non-intrusive floating HUD: Displays join QR code thumbnail, join URL (`/audience/:sessionId`), and live active attendee counter (`👥 <span id="attendee-count">`).
-  - Floating emoji reaction stream: Animates real-time attendee bursts (`👍`, `🤔`, `❤️`, `😴`) floating upwards on `reaction.added`.
-  - Real-time Poll Overlay Modal (`#poll-overlay`): Pops up live bar chart results with option labels, vote counts, percentage progress bars, and total responses when presenter triggers `poll.reveal`.
-  - Offline fallback: Full keyboard navigation listener forwarding (`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Space`, `PageUp`, `PageDown`) to the Reveal deck, ensuring the speaker can advance slides even if disconnected.
-  - Preserves fragment polling fallback (`GET /projector/:sessionId?fragment=1`) and non-deck session shells (`renderProjectorPageShell`).
-- GitHub Repository Sync (`POST /api/v1/presentations/github-sync`):
-  - Admin authenticated endpoint for importing and synchronizing presentations directly from GitHub repositories.
-  - Validates and parses GitHub repository URLs (`https://github.com/owner/repo`, tree branch URLs, etc.).
-  - Fetches repository archives (tarball `.tar.gz` or `.zip`) using standard `fetch` with branch fallback (`main` -> `master`).
-  - Zero-dependency archive unpacker (`unpackArchive` in `apps/worker/src/zip-parser.ts`): Supports ZIP, GZIP (`new DecompressionStream('gzip')`), and POSIX/USTAR tarball decoding (`parseTarArchive`).
-  - Strips top-level GitHub directory wrapping (`owner-repo-commit/`) and handles user-specified `rootFolder` subdirectories.
-  - Extracts and parses `index.html` via pure `parseRevealDeckHtml`, updates D1 SQLite and R2 private storage.
-  - Increments presentation revision (`bumpRevision`) on re-sync and persists `github_repo_url` and `github_branch` columns.
-- Admin Dashboard Enhancements (`GET /admin`):
-  - Added "Import / Sync from GitHub" card alongside the ZIP uploader with repository URL, branch, subfolder, and title override inputs.
-  - Added GitHub repository badge and one-click "Sync with GitHub" button on presentation cards for instant re-synchronization.
-- Database & Schemas:
-  - Added `github_repo_url` and `github_branch` columns to `presentations` table in `infrastructure/cloudflare/schema.sql` and `infrastructure/cloudflare/migrations/0001_initial.sql`.
-  - Updated `Presentation` interface in `packages/contracts/src/index.ts`.
-  - Documented `POST /api/v1/presentations/github-sync`, `GitHubSyncInput`, and `GitHubSyncResponse` in `apps/worker/src/openapi.ts` and regenerated `docs/openapi.json` (31 paths, 19 schemas verified).
-- Verification & Quality:
-  - Clean Architecture verified: `packages/domain` and `packages/application` remain 100% pure (5 files scanned, 0 violations).
-  - All 15 test files and 221/221 tests pass; full `./init.sh` and `pnpm run verify` pass with zero failures and three-layer victory detection.
-  - Code duplication is 2.0% (<= 3.0% threshold).
+- **Built-In 2D (4-Direction) Reveal.js Studio (`GET /admin/editor/:presentationId`)**:
+  - Single-app, Cloudflare Worker–hosted 3-pane studio backed by D1 and R2 (Estradeck removed cleanly).
+  - Pure domain compiler (`packages/domain/src/deck-editor.ts`) normalizes sparse `(h, v)` coordinates, builds nested `<section>` vertical stacks, compiles Markdown/HTML slides with 12 Reveal.js themes, 6 transitions, speaker notes, and Q&A slide anchors (`data-component="audience-qa"`).
+  - Worker APIs: `GET/PUT /api/v1/presentations/:id/editor` (carries forward uploaded `images/*` assets across revisions) and `POST /api/v1/presentations/:id/deck-assets` (uploads slide images to R2).
+  - `/admin` includes **"Edit in 2D Studio"** on every presentation card and **"Create & Open 2D Studio"** on creation.
+- **Rating Scale Polls (`PollType: 'rating'`)**:
+  - Pure domain helpers (`buildRatingPollOptions`, `computeRatingAverage`, single-selection validation) and application support (`createPoll`, `computePollSummary`).
+  - Worker API auto-generates 1..N options, persists `rating_scale_json` in Durable Object SQLite, masks unrevealed averages from attendees, and renders rating scales in Audience, Projector, Presenter, Reveal Plugin, and local console.
+- **Word Clouds (`SPEC-021`) & Q&A Polish**:
+  - Full DO SQLite persistence (`wordcloud_prompts` + `wordcloud_submissions`), `GET /wordclouds`, and `POST /wordclouds/:promptId/{open|close|reset}`.
+  - Live Audience word cloud submission/chips, Projector `#wordcloud-overlay` & `#qa-overlay` HUD toggle, and Presenter `#presenter-interactions-panel` for live polls, rating scales, word clouds, and Q&A moderation.
+- **OpenAPI 3.1.0 (`apps/worker/src/openapi.ts`, `docs/openapi.json`)**:
+  - Verified 36 paths and 24 schemas against Worker routes.
 
 ## Changed
-- `packages/contracts/src/index.ts`: Added `githubRepoUrl` and `githubBranch` to `Presentation`.
-- `infrastructure/cloudflare/schema.sql` & `migrations/0001_initial.sql`: Added `github_repo_url` and `github_branch` columns.
-- `apps/worker/src/zip-parser.ts`: Implemented `isGzipBuffer`, `isTarBuffer`, `decompressGzip`, `parseTarArchive`, `parseGitHubUrl`, and `unpackArchive`.
-- `apps/worker/src/web-shells.ts`: Added `renderProjectorDeckPageShell` with floating HUD, reaction stream, poll overlay modal, and keyboard forwarding; added GitHub sync section, GitHub badge, and "Sync with GitHub" action in `renderAdminPageShell`.
-- `apps/worker/src/index.ts`: Added `hasUploadedDeck` check in `/projector/:sessionId`, implemented `POST /api/v1/presentations/github-sync`, and updated D1 queries for GitHub columns.
-- `apps/worker/src/openapi.ts` & `docs/openapi.json`: Documented `POST /api/v1/presentations/github-sync`, `GitHubSyncInput`, and `GitHubSyncResponse`.
-- `tests/integration/worker-api.test.ts`: Added integration tests for hosted projector deck view and GitHub repository sync.
-- `feature_list.json`, `agent-progress.md`, `session-handoff.md`: Updated atomically.
+- Removed `tools/estradeck/`, `scripts/studio.mjs`, `scripts/studio-publish.mjs`, and Estradeck references in `.gitignore`, `biome.json`, `eslint.config.mjs`, `harness/verify-mermaid.mjs`, and `package.json`.
+- `packages/contracts/src/index.ts`, `packages/domain/src/deck-editor.ts`, `packages/domain/src/index.ts`: Added 2D `DeckDocument` / `EditorSlide` contracts and pure Reveal.js 2D compiler/extractor.
+- `apps/worker/src/editor-shell.ts`, `apps/worker/src/web-shells.ts`, `apps/worker/src/index.ts`, `apps/worker/src/openapi.ts`, `docs/openapi.json`: Added built-in 2D Studio UI, `/admin` studio entry points, editor & image upload APIs, and OpenAPI definitions.
+- `packages/domain/src/__tests__/domain.test.ts`, `tests/integration/worker-api.test.ts`, `tests/integration/cloudflare-emulation.test.ts`: Added unit, integration, and DO/D1/R2 restart persistence tests for the 2D studio.
+- `agent-progress.md`, `session-handoff.md`: Updated session log and handoff state.
 
 ## Broken or Unverified
-- None. All checks passing.
+- None.
 
 ## Next Best Step
-- Deploy to Cloudflare edge or staging environment, or proceed with next product capabilities.
+- Run `pnpm dev` and open `http://127.0.0.1:8787/admin` (single app) to create or edit a 2D (4-direction) presentation directly in the built-in Studio and start a live session.
 
 ## Reproducer and Verification
 ```bash

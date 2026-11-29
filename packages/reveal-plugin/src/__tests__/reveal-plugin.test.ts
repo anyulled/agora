@@ -1056,5 +1056,41 @@ describe('QaSlideController and Q&A transitions', () => {
 
       plugin.destroy();
     });
+
+    it('renders Rating Scale badge and average score when revealed', () => {
+      const container = document.createElement('div');
+      const controller = new PollSlideController('session-r', 'https://api.agora.test');
+      controller.mount(container, 'slide-rate');
+      controller.setPoll({
+        id: 'poll-rate',
+        sessionId: 'session-r',
+        slideId: 'slide-rate',
+        question: 'Rate this workshop',
+        type: 'rating',
+        ratingScale: { min: 1, max: 5 },
+        options: [
+          { id: '1', label: '1' },
+          { id: '2', label: '2' },
+          { id: '3', label: '3' },
+          { id: '4', label: '4' },
+          { id: '5', label: '5' },
+        ],
+        status: 'closed',
+        resultsRevealed: true,
+      });
+      controller.setPollResults({
+        pollId: 'poll-rate',
+        slideId: 'slide-rate',
+        status: 'closed',
+        resultsRevealed: true,
+        totalResponses: 2,
+        countsByOptionId: { '1': 0, '2': 0, '3': 0, '4': 1, '5': 1 },
+        averageRating: 4.5,
+        ratingScale: { min: 1, max: 5 },
+      });
+
+      expect(container.querySelector('.poll-type-tag')?.textContent).toBe('Rating Scale');
+      expect(container.querySelector('.poll-average-badge')?.textContent).toBe('Average: 4.5 / 5');
+    });
   });
 });

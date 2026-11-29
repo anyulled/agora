@@ -35,8 +35,12 @@ function pollPath(sessionId, pollId = '') {
 
 function results(poll) {
   const wrapper = node('div', undefined, 'poll-results');
+  const avgText =
+    poll.type === 'rating' && typeof poll.averageRating === 'number'
+      ? ` · Average: ${poll.averageRating} / ${poll.ratingScale?.max ?? (poll.options?.length || 5)}`
+      : '';
   wrapper.append(
-    node('p', `${poll.totalResponses} response${poll.totalResponses === 1 ? '' : 's'}`),
+    node('p', `${poll.totalResponses} response${poll.totalResponses === 1 ? '' : 's'}${avgText}`),
   );
   const total = Math.max(1, poll.totalResponses);
   for (const option of poll.options || []) {
@@ -76,6 +80,7 @@ export function createPollComposer({
     ['single-choice', 'Single choice'],
     ['multiple-choice', 'Multiple choice'],
     ['binary', 'Yes / No'],
+    ['rating', 'Rating scale (1–5)'],
   ]) {
     const option = node('option', label);
     option.value = value;
@@ -89,8 +94,10 @@ export function createPollComposer({
   optionsLabel.append(options);
   type.addEventListener('change', () => {
     const binary = type.value === 'binary';
-    options.disabled = binary;
+    const rating = type.value === 'rating';
+    options.disabled = binary || rating;
     if (binary) options.value = 'Yes\nNo';
+    if (rating) options.value = '1\n2\n3\n4\n5';
   });
 
   const submit = node('button', 'Create closed poll');
@@ -101,22 +108,28 @@ export function createPollComposer({
     try {
       const slideId = getSlideId();
       if (!slideId) throw new Error('Wait for an active slide before creating a poll.');
+      const isRating = type.value === 'rating';
       const labels = options.value
         .split('\n')
         .map((value) => value.trim())
         .filter(Boolean);
-      if (labels.length < 2) throw new Error('Add at least two choices.');
+      if (!isRating && labels.length < 2) throw new Error('Add at least two choices.');
       submit.disabled = true;
+      const bodyPayload = {
+        slideId,
+        question: question.value.trim(),
+        type: type.value,
+        status: 'draft',
+      };
+      if (isRating) {
+        bodyPayload.ratingScale = { min: 1, max: 5 };
+      } else {
+        bodyPayload.options = labels.map((label, index) => ({ id: `option-${index + 1}`, label }));
+      }
       await api(pollPath(sessionId), {
         method: 'POST',
         headers: { 'x-presenter-token': presenterToken },
-        body: JSON.stringify({
-          slideId,
-          question: question.value.trim(),
-          type: type.value,
-          options: labels.map((label, index) => ({ id: `option-${index + 1}`, label })),
-          status: 'draft',
-        }),
+        body: JSON.stringify(bodyPayload),
       });
       question.value = '';
       await refresh();

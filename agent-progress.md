@@ -1,5 +1,42 @@
 # Agora Engineering Progress Log
 
+## Session 041 Built-In 2D (4-Direction) Reveal.js Studio & Estradeck Removal — 2026-11-27
+- Removed external **Estradeck** integration (`tools/estradeck/`, `scripts/studio.mjs`, `scripts/studio-publish.mjs`, `package.json` studio scripts, and ignore entries) because it did not support Reveal.js 2D (horizontal + vertical) slide stacks.
+- Built a native, all-in-one **2D (4-Direction) Reveal.js Slide Studio** directly inside Agora (`GET /admin/editor/:presentationId`):
+  1. **Contracts & Pure Domain Compiler (`packages/contracts/src/index.ts`, `packages/domain/src/deck-editor.ts`)**:
+     - Added `REVEAL_THEMES` (12 built-in Reveal.js themes), `REVEAL_TRANSITIONS`, `EditorSlide`, and `DeckDocument`.
+     - Implemented pure `normalizeDeckSlides` (2D coordinate compaction, unique IDs, derived titles), `compileDeckToRevealHtml` (nested `<section>` vertical stacks, Markdown + HTML slides, speaker notes, `data-component="audience-qa"`, bidirectional preview `postMessage` sync), `createDefaultDeckDocument`, and `extractDeckDocumentFromHtml`.
+     - Clean Architecture boundary preserved (`6` pure domain files, `0` violations).
+  2. **Worker Backend & OpenAPI (`apps/worker/src/index.ts`, `apps/worker/src/openapi.ts`, `docs/openapi.json`)**:
+     - Added `readDeckAsset` helper and endpoints: `GET /admin/editor/:presentationId`, `GET/PUT /api/v1/presentations/:id/editor`, and `POST /api/v1/presentations/:id/deck-assets`.
+     - `PUT /editor` compiles the 2D deck into `deck/index.html` + `deck/deck.json`, bumps revision, updates D1 `slides`, and carries forward uploaded `deck/images/*` assets across revisions.
+     - Documented endpoints and schemas in OpenAPI 3.1.0 (`36` paths, `24` schemas verified).
+  3. **3-Pane 2D Studio UI (`apps/worker/src/editor-shell.ts`, `apps/worker/src/web-shells.ts`)**:
+     - Left pane: 2D horizontal/vertical grid matrix with `+ Slide →`, `+ Sub-slide ↓`, 4-way move (`← ↑ ↓ →`), Duplicate, and Delete.
+     - Center pane: Live Reveal.js 4-direction preview iframe with `<base href="/deck/:id/">` and bidirectional coordinate sync.
+     - Right pane: Slide Inspector (title, ID, Markdown/HTML toggle, snippet bar, image upload to R2, background color/image, per-slide transition, Q&A slide toggle, speaker notes, custom CSS).
+     - Added **"Edit in 2D Studio"** and **"Create & Open 2D Studio"** actions in `/admin`.
+  4. **Verification**:
+     - Added unit tests (`packages/domain/src/__tests__/domain.test.ts`) and integration/emulation tests (`tests/integration/worker-api.test.ts`, `tests/integration/cloudflare-emulation.test.ts`).
+
+## Session 040 Rating Scale Polls, Word Clouds & Q&A Completion — 2026-11-27
+- Retained `resolveDeckEntryAndNormalize` (`index.html` and `presentation.html` normalization) in `apps/worker/src/zip-parser.ts` and `data-slide-title` parsing in `packages/domain/src/slide-parser.ts`, plus `maxBodyBytes = 25_000_000` and `optimizeDeps: { noDiscovery: true }` in `scripts/local-api.mjs`.
+- Completed Rating Scale (`PollType: 'rating'`), Word Cloud Lifecycle/Persistence, and Q&A across all layers:
+  1. Contracts, Pure Domain, Pure Application & Reveal Plugin:
+     - Added `rating` poll type, `RatingScaleConfig`, `averageRating` on `PollResultsSummary`, and `prompt` on `WordCloudAggregate` in `packages/contracts/src/index.ts`.
+     - Added `buildRatingPollOptions`, `computeRatingAverage`, single-selection validation for `rating` polls, and `prompt` propagation in `packages/domain/src/index.ts`.
+     - Updated `createPoll`, `computePollSummary`, `openWordCloud`, `closeWordCloud`, and added `resetWordCloud` in `packages/application/src/index.ts`.
+     - Updated `PollSlideController` in `packages/reveal-plugin/src/index.ts` to render `Rating Scale` badge and revealed `Average: X / Y`.
+  2. Database, Worker APIs, DO Persistence & OpenAPI:
+     - Added `rating_scale_json` on `polls` and `wordcloud_prompts` table in `infrastructure/cloudflare/schema.sql`, with idempotent `PRAGMA table_info(polls)` evolution and full DO SQLite persistence/hydration for rating polls and word clouds in `apps/worker/src/index.ts`.
+     - Added `GET /api/v1/sessions/:id/wordclouds` and `POST /api/v1/sessions/:id/wordclouds/:promptId/{open|close|reset}`; masked unrevealed `averageRating` from non-presenters.
+     - Updated `apps/worker/src/openapi.ts` and regenerated `docs/openapi.json` (34 paths, 20 schemas verified).
+  3. Production Web Shells & Local Console (`apps/worker/src/web-shells.ts`, `apps/worker/src/index.ts`, `local/polls.js`):
+     - Audience Companion: added HTML escaping, fixed `participantName` display, added rating scale buttons & average badge, multi-choice checkboxes, and live word cloud submission/chips.
+     - Projector Deck View: added rating average callout in poll overlay, live `#wordcloud-overlay` modal, and `#qa-overlay` + HUD toggle button.
+     - Presenter Console: added `#presenter-interactions-panel` to create/open/close/reveal Polls & Rating Scales, launch/open/close/reset Word Clouds, and moderate Session Q&A.
+     - Local Console: added `rating` scale option and average display in `local/polls.js`.
+
 ## Session 039 Phase 4 & Phase 5 (Hosted Projector Deck Integration & GitHub Repository Sync) — 2026-11-09
 - Implemented Phase 4 (Hosted Projector Deck Integration) and Phase 5 (GitHub Repository Sync) of the Agora presentation system:
   1. Hosted Projector Deck Integration (`GET /projector/:sessionId`):

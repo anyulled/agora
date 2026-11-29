@@ -787,4 +787,221 @@ describe('Cloudflare Local Emulation Integration Tests', () => {
       env.close();
     }
   });
+
+  it('persists and hydrates rating scale polls and word clouds across Worker restarts in DO SQLite', async () => {
+    const env = createLocalCloudflareEnv({ persistDir: tmpDir, adminToken: 'local-secret' });
+    const app = createAgoraWorkerApp({ adminToken: env.ADMIN_TOKEN });
+    const adminHeaders = {
+      Authorization: `Bearer ${env.ADMIN_TOKEN}`,
+      'Content-Type': 'application/json',
+    };
+
+    try {
+      const presRes = await app.fetch(
+        new Request('http://localhost/api/v1/presentations', {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            title: 'DO Persistence Check',
+            slides: [{ id: 's1', title: 'S1', horizontalIndex: 0, verticalIndex: 0, order: 0 }],
+            endingSlideId: 's1',
+          }),
+        }),
+        env,
+      );
+      const pres = (await presRes.json()) as { id: string };
+      const sessRes = await app.fetch(
+        new Request(`http://localhost/api/v1/presentations/${pres.id}/sessions`, {
+          method: 'POST',
+          headers: adminHeaders,
+        }),
+        env,
+      );
+      const session = (await sessRes.json()) as { id: string; presenterToken: string };
+      const presHeaders = {
+        Authorization: `Bearer ${session.presenterToken}`,
+        'Content-Type': 'application/json',
+      };
+
+      const pollRes = await app.fetch(
+        new Request(`http://localhost/api/v1/sessions/${session.id}/polls`, {
+          method: 'POST',
+          headers: presHeaders,
+          body: JSON.stringify({
+            slideId: 's1',
+            question: 'Confidence level?',
+            type: 'rating',
+            ratingScale: { min: 1, max: 5, minLabel: 'Low', maxLabel: 'High' },
+            status: 'open',
+          }),
+        }),
+        env,
+      );
+      const poll = (await pollRes.json()) as { id: string };
+
+      const wcRes = await app.fetch(
+        new Request(`http://localhost/api/v1/sessions/${session.id}/wordclouds`, {
+          method: 'POST',
+          headers: presHeaders,
+          body: JSON.stringify({ slideId: 's1', prompt: 'Key takeaway' }),
+        }),
+        env,
+      );
+      const wc = (await wcRes.json()) as { id: string };
+
+      const part = (await (
+        await app.fetch(
+          new Request(`http://localhost/api/v1/sessions/${session.id}/join`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ displayName: 'Sam' }),
+          }),
+          env,
+        )
+      ).json()) as { token: string };
+
+      await app.fetch(
+        new Request(`http://localhost/api/v1/sessions/${session.id}/polls/${poll.id}/vote`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${part.token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ selectedOptionIds: ['5'] }),
+        }),
+        env,
+      );
+      await app.fetch(
+        new Request(`http://localhost/api/v1/sessions/${session.id}/wordclouds/${wc.id}/submit`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${part.token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ term: 'Edge' }),
+        }),
+        env,
+      );
+
+      // Restart Worker with fresh in-memory store
+      const restartedApp = createAgoraWorkerApp({ adminToken: env.ADMIN_TOKEN });
+      const hydrated = (await (
+        await restartedApp.fetch(
+          new Request(`http://localhost/api/v1/sessions/${session.id}`, {
+            headers: { Authorization: `Bearer ${session.presenterToken}` },
+          }),
+          env,
+        )
+      ).json()) as {
+        activePolls: Array<{
+          pollId: string;
+          averageRating?: number;
+          ratingScale?: { max: number };
+        }>;
+        activeWordClouds: Array<{ promptId: string; prompt?: string; totalSubmissions: number }>;
+      };
+
+      expect(hydrated.activePolls.find((p) => p.pollId === poll.id)?.averageRating).toBe(5);
+      expect(hydrated.activePolls.find((p) => p.pollId === poll.id)?.ratingScale?.max).toBe(5);
+      const hydratedWc = hydrated.activeWordClouds.find((w) => w.promptId === wc.id);
+      expect(hydratedWc?.prompt).toBe('Key takeaway');
+      expect(hydratedWc?.totalSubmissions).toBe(1);
+    } finally {
+      env.close();
+    }
+  });
+
+  it('persists and hydrates 2D Reveal.js editor deck documents and images across Worker restarts', async () => {
+    const env = createLocalCloudflareEnv({ persistDir: tmpDir, adminToken: 'local-secret' });
+    const app = createAgoraWorkerApp({ adminToken: env.ADMIN_TOKEN });
+    const adminHeaders = {
+      Authorization: `Bearer ${env.ADMIN_TOKEN}`,
+      'Content-Type': 'application/json',
+    };
+
+    try {
+      const pres = (await (
+        await app.fetch(
+          new Request('http://localhost/api/v1/presentations', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({ title: 'Persisted 2D Deck' }),
+          }),
+          env,
+        )
+      ).json()) as { id: string };
+
+      const imgRes = await app.fetch(
+        new Request(`http://localhost/api/v1/presentations/${pres.id}/deck-assets`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            filename: 'hero.png',
+            contentType: 'image/png',
+            base64: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64'),
+          }),
+        }),
+        env,
+      );
+      expect(imgRes.status).toBe(201);
+      const img = (await imgRes.json()) as { url: string; relativePath: string };
+
+      const putRes = await app.fetch(
+        new Request(`http://localhost/api/v1/presentations/${pres.id}/editor`, {
+          method: 'PUT',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            title: 'Persisted 2D Deck',
+            theme: 'night',
+            transition: 'zoom',
+            slides: [
+              {
+                id: 's-root',
+                title: 'Root',
+                horizontalIndex: 0,
+                verticalIndex: 0,
+                format: 'markdown',
+                content: `# Root\n![hero](${img.relativePath})`,
+              },
+              {
+                id: 's-down',
+                title: 'Down',
+                horizontalIndex: 0,
+                verticalIndex: 1,
+                format: 'markdown',
+                content: '## Vertical Child',
+              },
+            ],
+          }),
+        }),
+        env,
+      );
+      expect(putRes.status).toBe(200);
+
+      // Restart Worker with empty in-memory store
+      const restartedApp = createAgoraWorkerApp({ adminToken: env.ADMIN_TOKEN });
+      const loadedEditor = (await (
+        await restartedApp.fetch(
+          new Request(`http://localhost/api/v1/presentations/${pres.id}/editor`, {
+            headers: adminHeaders,
+          }),
+          env,
+        )
+      ).json()) as {
+        document: { theme: string; slides: Array<{ id: string; verticalIndex: number }> };
+        images: Array<{ relativePath: string }>;
+      };
+
+      expect(loadedEditor.document.theme).toBe('night');
+      expect(loadedEditor.document.slides).toHaveLength(2);
+      expect(loadedEditor.document.slides[1]).toMatchObject({ id: 's-down', verticalIndex: 1 });
+      expect(loadedEditor.images).toHaveLength(1);
+
+      const deckRes = await restartedApp.fetch(
+        new Request(`http://localhost/deck/${pres.id}/index.html`),
+        env,
+      );
+      expect(deckRes.status).toBe(200);
+      expect(await deckRes.text()).toContain('/dist/theme/night.css');
+
+      const servedImg = await restartedApp.fetch(new Request(`http://localhost${img.url}`), env);
+      expect(servedImg.status).toBe(200);
+    } finally {
+      env.close();
+    }
+  });
 });

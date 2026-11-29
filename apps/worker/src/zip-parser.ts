@@ -11,6 +11,54 @@ export function isZipBuffer(buffer: Uint8Array): boolean {
   return buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
 }
 
+function normalizeArchivePath(rawName: string): string {
+  return rawName
+    .replace(/\\/g, '/')
+    .replace(/^\/+/, '')
+    .split('/')
+    .filter((part) => part !== '.' && part !== '..')
+    .join('/');
+}
+
+async function decompressStreamBuffer(
+  format: 'deflate-raw' | 'gzip',
+  input: Uint8Array,
+): Promise<Uint8Array> {
+  const ds = new DecompressionStream(format);
+  const writer = ds.writable.getWriter();
+  const copy = new Uint8Array(input.byteLength);
+  copy.set(input);
+  writer.write(copy as unknown as BufferSource);
+  writer.close();
+
+  const reader = ds.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalLength = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      totalLength += value.length;
+    }
+  }
+
+  const output = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return output;
+}
+
+function stripEntryPrefix(entries: ZipEntry[], prefix: string): ZipEntry[] {
+  return entries.map((e) => ({
+    name: e.name.slice(prefix.length),
+    data: e.data,
+  }));
+}
+
 /**
  * Resolves MIME type for common presentation and static web assets.
  */
@@ -98,12 +146,7 @@ export async function unzipArchive(buffer: Uint8Array): Promise<ZipEntry[]> {
     curr += 46 + fileNameLength + extraFieldLength + fileCommentLength;
 
     // Normalize and sanitize name to prevent directory traversal
-    const normalizedName = rawName
-      .replace(/\\/g, '/')
-      .replace(/^\/+/, '')
-      .split('/')
-      .filter((part) => part !== '.' && part !== '..')
-      .join('/');
+    const normalizedName = normalizeArchivePath(rawName);
 
     if (!normalizedName || normalizedName.endsWith('/')) {
       // Directory entry
@@ -128,30 +171,7 @@ export async function unzipArchive(buffer: Uint8Array): Promise<ZipEntry[]> {
       decompressed = new Uint8Array(compressedSlice);
     } else if (compressionMethod === 8) {
       // Deflated (RFC 1951)
-      const ds = new DecompressionStream('deflate-raw');
-      const writer = ds.writable.getWriter();
-      const chunk = new Uint8Array(compressedSlice.byteLength);
-      chunk.set(compressedSlice);
-      writer.write(chunk as unknown as BufferSource);
-      writer.close();
-
-      const reader = ds.readable.getReader();
-      const chunks: Uint8Array[] = [];
-      let totalLength = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(value);
-          totalLength += value.length;
-        }
-      }
-      decompressed = new Uint8Array(totalLength);
-      let offset = 0;
-      for (const chunk of chunks) {
-        decompressed.set(chunk, offset);
-        offset += chunk.length;
-      }
+      decompressed = await decompressStreamBuffer('deflate-raw', compressedSlice);
     } else {
       throw new Error(
         `Unsupported compression method ${compressionMethod} for entry ${normalizedName}`,
@@ -162,19 +182,22 @@ export async function unzipArchive(buffer: Uint8Array): Promise<ZipEntry[]> {
   }
 
   // Strip common root folder wrapper if present (e.g. my-deck/index.html -> index.html)
-  const hasRootIndex = rawEntries.some((e) => e.name === 'index.html');
-  if (!hasRootIndex && rawEntries.length > 0) {
+  const hasRootEntry = rawEntries.some(
+    (e) => e.name === 'index.html' || e.name === 'presentation.html',
+  );
+  if (!hasRootEntry && rawEntries.length > 0) {
     const firstSlash = rawEntries[0]!.name.indexOf('/');
     if (firstSlash !== -1) {
       const candidatePrefix = rawEntries[0]!.name.slice(0, firstSlash + 1);
       const allSharePrefix = rawEntries.every((e) => e.name.startsWith(candidatePrefix));
-      const hasPrefixedIndex = rawEntries.some((e) => e.name === `${candidatePrefix}index.html`);
+      const hasPrefixedEntry = rawEntries.some(
+        (e) =>
+          e.name === `${candidatePrefix}index.html` ||
+          e.name === `${candidatePrefix}presentation.html`,
+      );
 
-      if (allSharePrefix && hasPrefixedIndex) {
-        return rawEntries.map((e) => ({
-          name: e.name.slice(candidatePrefix.length),
-          data: e.data,
-        }));
+      if (allSharePrefix && hasPrefixedEntry) {
+        return stripEntryPrefix(rawEntries, candidatePrefix);
       }
     }
   }
@@ -207,30 +230,7 @@ export function isTarBuffer(buffer: Uint8Array): boolean {
  * Decompresses a GZIP-compressed buffer using native Web DecompressionStream.
  */
 export async function decompressGzip(buffer: Uint8Array): Promise<Uint8Array> {
-  const ds = new DecompressionStream('gzip');
-  const writer = ds.writable.getWriter();
-  writer.write(buffer as unknown as BufferSource);
-  writer.close();
-
-  const reader = ds.readable.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalLength = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      chunks.push(value);
-      totalLength += value.length;
-    }
-  }
-
-  const result = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return result;
+  return decompressStreamBuffer('gzip', buffer);
 }
 
 /**
@@ -276,12 +276,7 @@ export function parseTarArchive(buffer: Uint8Array): ZipEntry[] {
       continue;
     }
 
-    const normalizedName = rawName
-      .replace(/\\/g, '/')
-      .replace(/^\/+/, '')
-      .split('/')
-      .filter((part) => part !== '.' && part !== '..')
-      .join('/');
+    const normalizedName = normalizeArchivePath(rawName);
 
     if (!normalizedName || normalizedName.endsWith('/')) {
       continue;
@@ -349,10 +344,7 @@ export async function unpackArchive(buffer: Uint8Array, rootFolder?: string): Pr
       const topDir = entries[0]!.name.slice(0, firstSlash + 1);
       const allShareTopDir = entries.every((e) => e.name.startsWith(topDir));
       if (allShareTopDir) {
-        entries = entries.map((e) => ({
-          name: e.name.slice(topDir.length),
-          data: e.data,
-        }));
+        entries = stripEntryPrefix(entries, topDir);
       }
     }
   }
@@ -363,28 +355,61 @@ export async function unpackArchive(buffer: Uint8Array, rootFolder?: string): Pr
       const prefix = `${cleanFolder}/`;
       const subEntries = entries.filter((e) => e.name.startsWith(prefix));
       if (subEntries.length > 0) {
-        entries = subEntries.map((e) => ({
-          name: e.name.slice(prefix.length),
-          data: e.data,
-        }));
+        entries = stripEntryPrefix(subEntries, prefix);
       }
     }
   }
 
-  const hasIndex = entries.some((e) => e.name === 'index.html');
-  if (!hasIndex && entries.length > 0) {
-    const indexEntry = entries.find((e) => e.name.endsWith('/index.html'));
-    if (indexEntry) {
-      const dirPrefix = indexEntry.name.slice(0, indexEntry.name.lastIndexOf('/') + 1);
+  const hasEntry = entries.some((e) => e.name === 'index.html' || e.name === 'presentation.html');
+  if (!hasEntry && entries.length > 0) {
+    const entryMatch =
+      entries.find((e) => e.name.endsWith('/index.html')) ??
+      entries.find((e) => e.name.endsWith('/presentation.html'));
+    if (entryMatch) {
+      const dirPrefix = entryMatch.name.slice(0, entryMatch.name.lastIndexOf('/') + 1);
       const inSameDir = entries.filter((e) => e.name.startsWith(dirPrefix));
       if (inSameDir.length > 0 && inSameDir.length >= Math.floor(entries.length * 0.5)) {
-        entries = inSameDir.map((e) => ({
-          name: e.name.slice(dirPrefix.length),
-          data: e.data,
-        }));
+        entries = stripEntryPrefix(inSameDir, dirPrefix);
       }
     }
   }
 
   return entries;
+}
+
+/**
+ * Resolves the HTML entry point (`index.html` or Estradeck's `presentation.html`)
+ * and ensures an `index.html` alias exists in the normalized entry list.
+ */
+export function resolveDeckEntryAndNormalize(
+  entries: ZipEntry[],
+): { indexEntry: ZipEntry; entries: ZipEntry[] } | null {
+  const findByFilename = (filename: string): ZipEntry | undefined =>
+    entries.find((e) => e.name.toLowerCase() === filename) ??
+    entries.find((e) => e.name.toLowerCase().endsWith(`/${filename}`));
+
+  const matched = findByFilename('index.html') ?? findByFilename('presentation.html');
+  if (!matched) {
+    return null;
+  }
+
+  let normalized = entries;
+  if (matched.name.includes('/')) {
+    const dirPrefix = matched.name.slice(0, matched.name.lastIndexOf('/') + 1);
+    const inDir = entries.filter((e) => e.name.startsWith(dirPrefix));
+    if (inDir.length > 0) {
+      normalized = stripEntryPrefix(inDir, dirPrefix);
+    }
+  }
+
+  const rootIndex = normalized.find((e) => e.name === 'index.html');
+  if (rootIndex) {
+    return { indexEntry: rootIndex, entries: normalized };
+  }
+
+  const entryCopy: ZipEntry = { name: 'index.html', data: matched.data };
+  return {
+    indexEntry: entryCopy,
+    entries: [...normalized, entryCopy],
+  };
 }
