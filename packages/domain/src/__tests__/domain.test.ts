@@ -1188,5 +1188,27 @@ Line two
       expect(doc.slides[0]?.content).toBe('# Slide Heading');
       expect(doc.slides[0]?.notes).toBe('Line one\nLine two');
     });
+
+    it('extracts speaker notes from aside.notes while preserving non-notes aside elements', () => {
+      const html = `<!doctype html>
+<html>
+  <head><title>HTML Notes Deck</title></head>
+  <body>
+    <div class="reveal"><div class="slides">
+      <section data-slide-id="html-slide">
+        <h2>Slide Body</h2>
+        <aside class="callout">Keep this callout</aside>
+        <aside class="fragment notes">Speaker talking points</aside>
+      </section>
+    </div></div>
+  </body>
+</html>`;
+
+      const doc = extractDeckDocumentFromHtml(html, 'Fallback');
+      expect(doc.slides).toHaveLength(1);
+      expect(doc.slides[0]?.notes).toBe('Speaker talking points');
+      expect(doc.slides[0]?.content).toContain('<aside class="callout">Keep this callout</aside>');
+      expect(doc.slides[0]?.content).not.toContain('Speaker talking points');
+    });
   });
 });

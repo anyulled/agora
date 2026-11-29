@@ -394,6 +394,88 @@ function splitMarkdownNotes(rawMd: string): { content: string; notes?: string } 
   return { content: rawMd.trim(), notes: undefined };
 }
 
+function isAsciiWhitespace(ch: string | undefined): boolean {
+  return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f';
+}
+
+function readNotesClassAttr(openTag: string): boolean {
+  const lower = openTag.toLowerCase();
+  let pos = 0;
+  while (pos < lower.length) {
+    const idx = lower.indexOf('class', pos);
+    if (idx === -1) return false;
+    pos = idx + 5;
+    if (idx > 0 && !isAsciiWhitespace(lower[idx - 1])) continue;
+    let cursor = pos;
+    while (cursor < lower.length && isAsciiWhitespace(lower[cursor])) cursor++;
+    if (lower[cursor] !== '=') continue;
+    cursor++;
+    while (cursor < lower.length && isAsciiWhitespace(lower[cursor])) cursor++;
+    const quote = lower[cursor];
+    let rawValue = '';
+    if (quote === '"' || quote === "'") {
+      const endQuote = lower.indexOf(quote, cursor + 1);
+      if (endQuote === -1) return false;
+      rawValue = lower.slice(cursor + 1, endQuote);
+    } else {
+      let end = cursor;
+      while (end < lower.length && !isAsciiWhitespace(lower[end]) && lower[end] !== '>') end++;
+      rawValue = lower.slice(cursor, end);
+    }
+    return rawValue
+      .replaceAll('\t', ' ')
+      .replaceAll('\n', ' ')
+      .replaceAll('\r', ' ')
+      .split(' ')
+      .includes('notes');
+  }
+  return false;
+}
+
+function extractAsideNotes(inner: string): { content: string; notes?: string } {
+  const lower = inner.toLowerCase();
+  let out = '';
+  let cursor = 0;
+  let notes: string | undefined;
+
+  while (cursor < inner.length) {
+    const start = lower.indexOf('<aside', cursor);
+    if (start === -1) {
+      out += inner.slice(cursor);
+      break;
+    }
+    const afterName = lower[start + 6];
+    const hasBoundary = afterName === '>' || afterName === '/' || isAsciiWhitespace(afterName);
+    const tagEnd = inner.indexOf('>', start + 6);
+    if (!hasBoundary || tagEnd === -1) {
+      out += inner.slice(cursor, start + 6);
+      cursor = start + 6;
+      continue;
+    }
+    const closeStart = lower.indexOf('</aside', tagEnd + 1);
+    const closeEnd = closeStart === -1 ? -1 : inner.indexOf('>', closeStart + 7);
+    if (closeStart === -1 || closeEnd === -1) {
+      out += inner.slice(cursor, tagEnd + 1);
+      cursor = tagEnd + 1;
+      continue;
+    }
+
+    out += inner.slice(cursor, start);
+    const openTag = inner.slice(start, tagEnd + 1);
+    if (readNotesClassAttr(openTag)) {
+      if (!notes) {
+        const cleaned = stripHtmlFromText(inner.slice(tagEnd + 1, closeStart)).trim();
+        if (cleaned) notes = cleaned;
+      }
+    } else {
+      out += inner.slice(start, closeEnd + 1);
+    }
+    cursor = closeEnd + 1;
+  }
+
+  return { content: out.trim(), notes };
+}
+
 /**
  * Extracts an editable DeckDocument from an existing Reveal.js HTML presentation.
  */
@@ -425,16 +507,11 @@ export function extractDeckDocumentFromHtml(html: string, fallbackTitle: string)
         notes,
       });
     } else {
-      const notesMatch = inner.match(
-        /<aside\b[^>]*class=["'][^"']*notes[^"']*["'][^>]*>([\s\S]*?)<\/aside>/i,
-      );
-      const bodyWithoutNotes = inner
-        .replace(/<aside\b[^>]*class=["'][^"']*notes[^"']*["'][^>]*>[\s\S]*?<\/aside>/gi, '')
-        .trim();
+      const { content, notes } = extractAsideNotes(inner);
       leafBodies.push({
         format: 'html',
-        content: bodyWithoutNotes,
-        notes: notesMatch?.[1] ? stripHtmlFromText(notesMatch[1]) : undefined,
+        content,
+        notes,
       });
     }
   }
