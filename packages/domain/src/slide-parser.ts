@@ -5,21 +5,81 @@ export interface ParseRevealSlidesResult {
   slides: SlideMetadata[];
 }
 
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+
 function decodeHtmlEntities(str: string): string {
-  return str
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(Number(dec)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+  return str.replace(
+    /&(?:#(\d{1,7})|#x([0-9a-fA-F]{1,6})|([a-zA-Z]{2,6}));/g,
+    (full, dec?: string, hex?: string, named?: string) => {
+      if (dec) {
+        const code = Number.parseInt(dec, 10);
+        return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+      }
+      if (hex) {
+        const code = Number.parseInt(hex, 16);
+        return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+      }
+      if (named) {
+        return NAMED_HTML_ENTITIES[named.toLowerCase()] ?? full;
+      }
+      return full;
+    },
+  );
 }
 
 function stripHtml(str: string): string {
-  return str.replace(/<[^>]+>/g, '').trim();
+  let out = '';
+  let inTag = false;
+  for (const ch of str) {
+    if (ch === '<') {
+      inTag = true;
+      continue;
+    }
+    if (ch === '>') {
+      inTag = false;
+      continue;
+    }
+    if (!inTag) {
+      out += ch;
+    }
+  }
+  return out.trim();
+}
+
+/**
+ * Strips HTML comments in a fixpoint linear scan so nested or unclosed comment markers cannot survive.
+ */
+export function stripHtmlComments(html: string): string {
+  let current = html;
+  while (current.includes('<!--')) {
+    let out = '';
+    let idx = 0;
+    while (idx < current.length) {
+      const start = current.indexOf('<!--', idx);
+      if (start === -1) {
+        out += current.slice(idx);
+        break;
+      }
+      out += current.slice(idx, start);
+      const end = current.indexOf('-->', start + 4);
+      if (end === -1) {
+        break;
+      }
+      idx = end + 3;
+    }
+    if (out === current) {
+      break;
+    }
+    current = out;
+  }
+  return current;
 }
 
 function getAttribute(tag: string, attr: string): string | undefined {
@@ -45,7 +105,7 @@ export function parseRevealDeckHtml(html: string, presentationId = ''): ParseRev
   let docTitle = titleMatch ? decodeHtmlEntities(stripHtml(titleMatch[1] ?? '')).trim() : undefined;
 
   // Remove HTML comments
-  const clean = html.replace(/<!--[\s\S]*?-->/g, '');
+  const clean = stripHtmlComments(html);
 
   // Extract sections hierarchically
   const tagRegex = /(<\/?section\b[^>]*>)/gi;

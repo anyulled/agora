@@ -10,7 +10,7 @@ import {
   safeUrlAttribute,
   stripHtmlFromText,
 } from '@agora/contracts';
-import { parseRevealDeckHtml } from './slide-parser.js';
+import { parseRevealDeckHtml, stripHtmlComments } from './slide-parser.js';
 
 const REVEAL_CDN_BASE = 'https://cdn.jsdelivr.net/npm/reveal.js@5.1.0';
 
@@ -22,13 +22,45 @@ export function isValidRevealTransition(value: unknown): value is RevealTransiti
   return typeof value === 'string' && (REVEAL_TRANSITIONS as readonly string[]).includes(value);
 }
 
+function trimChar(input: string, ch: string): string {
+  let start = 0;
+  while (start < input.length && input[start] === ch) {
+    start++;
+  }
+  let end = input.length;
+  while (end > start && input[end - 1] === ch) {
+    end--;
+  }
+  return input.slice(start, end);
+}
+
 function sanitizeSlideId(raw: string | undefined, fallback: string): string {
-  const cleaned = (raw ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+  const cleaned = trimChar(
+    (raw ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-'),
+    '-',
+  );
   return cleaned || fallback;
+}
+
+function extractFirstMarkdownHeading(content: string): string | undefined {
+  for (const rawLine of content.split('\n')) {
+    const line = rawLine.trimStart();
+    let hashes = 0;
+    while (hashes < 6 && line[hashes] === '#') {
+      hashes++;
+    }
+    if (hashes >= 1 && (line[hashes] === ' ' || line[hashes] === '\t')) {
+      const cleaned = line
+        .slice(hashes + 1)
+        .replace(/[#*_`~]+/g, '')
+        .trim();
+      if (cleaned) return cleaned;
+    }
+  }
+  return undefined;
 }
 
 function deriveSlideTitle(slide: Partial<EditorSlide>, fallback: string): string {
@@ -37,11 +69,8 @@ function deriveSlideTitle(slide: Partial<EditorSlide>, fallback: string): string
 
   const content = slide.content ?? '';
   if (slide.format === 'markdown') {
-    const mdHeading = content.match(/^\s{0,3}#{1,6}\s+(.+)$/m);
-    if (mdHeading?.[1]) {
-      const cleaned = mdHeading[1].replace(/[#*_`~]+/g, '').trim();
-      if (cleaned) return cleaned;
-    }
+    const mdTitle = extractFirstMarkdownHeading(content);
+    if (mdTitle) return mdTitle;
   } else {
     const htmlHeading = content.match(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i);
     if (htmlHeading?.[1]) {
@@ -348,6 +377,23 @@ export function createDefaultDeckDocument(
   };
 }
 
+function splitMarkdownNotes(rawMd: string): { content: string; notes?: string } {
+  const lines = rawMd.split('\n');
+  for (let i = 1; i < lines.length - 1; i++) {
+    if (lines[i]!.trim().toLowerCase() === 'note:') {
+      return {
+        content: lines.slice(0, i).join('\n').trim(),
+        notes:
+          lines
+            .slice(i + 1)
+            .join('\n')
+            .trim() || undefined,
+      };
+    }
+  }
+  return { content: rawMd.trim(), notes: undefined };
+}
+
 /**
  * Extracts an editable DeckDocument from an existing Reveal.js HTML presentation.
  */
@@ -360,7 +406,7 @@ export function extractDeckDocumentFromHtml(html: string, fallbackTitle: string)
   // Extract leaf <section> bodies in order matching parseRevealDeckHtml
   const leafBodies: Array<{ content: string; format: 'markdown' | 'html'; notes?: string }> = [];
   const sectionRegex = /<section\b([^>]*)>([\s\S]*?)<\/section>/gi;
-  const cleanHtml = html.replace(/<!--[\s\S]*?-->/g, '');
+  const cleanHtml = stripHtmlComments(html);
 
   // Collect innermost sections (those that do not contain another <section)
   for (const match of cleanHtml.matchAll(sectionRegex)) {
@@ -372,12 +418,11 @@ export function extractDeckDocumentFromHtml(html: string, fallbackTitle: string)
     const isMd = /data-markdown/i.test(attrs);
     const tplMatch = inner.match(/<textarea\b[^>]*>([\s\S]*?)<\/textarea>/i);
     if (isMd && tplMatch?.[1] !== undefined) {
-      const rawMd = tplMatch[1].trim();
-      const noteSplit = rawMd.split(/\n+Note:\n+/i);
+      const { content, notes } = splitMarkdownNotes(tplMatch[1]);
       leafBodies.push({
         format: 'markdown',
-        content: noteSplit[0]?.trim() ?? '',
-        notes: noteSplit[1]?.trim() || undefined,
+        content,
+        notes,
       });
     } else {
       const notesMatch = inner.match(

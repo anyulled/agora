@@ -1,26 +1,19 @@
 # Agora Session Handoff
 
 ## Verified Now
+- **PR #54 CodeQL & SonarCloud Remediation (`feat/production-web-shell`)**:
+  - Eliminated all polynomial ReDoS, double-unescaping, incomplete HTML comment/tag sanitization, and incomplete URL substring sanitization patterns flagged by CodeQL across `apps/worker/src/zip-parser.ts`, `packages/domain/src/slide-parser.ts`, `packages/domain/src/deck-editor.ts`, and `tests/integration/worker-api.test.ts`.
+  - Resolved SonarCloud reliability bugs/smells: awaited stream `writer.write`/`writer.close` via `Promise.all` (`decompressStreamBuffer`), replaced global regexes with `replaceAll` + `String.raw` (`web-shells.ts`), used `String.fromCodePoint` / `codePointAt(0) ?? 0`, and replaced regex trim/markdown heading/note splits with linear scans.
+  - Added edge-case tests in `packages/domain/src/__tests__/domain.test.ts` and `tests/integration/worker-api.test.ts`.
 - **Built-In 2D (4-Direction) Reveal.js Studio (`GET /admin/editor/:presentationId`)**:
-  - Single-app, Cloudflare Worker–hosted 3-pane studio backed by D1 and R2 (Estradeck removed cleanly).
-  - Pure domain compiler (`packages/domain/src/deck-editor.ts`) normalizes sparse `(h, v)` coordinates, builds nested `<section>` vertical stacks, compiles Markdown/HTML slides with 12 Reveal.js themes, 6 transitions, speaker notes, and Q&A slide anchors (`data-component="audience-qa"`).
-  - Worker APIs: `GET/PUT /api/v1/presentations/:id/editor` (carries forward uploaded `images/*` assets across revisions) and `POST /api/v1/presentations/:id/deck-assets` (uploads slide images to R2).
-  - `/admin` includes **"Edit in 2D Studio"** on every presentation card and **"Create & Open 2D Studio"** on creation.
-- **Rating Scale Polls (`PollType: 'rating'`)**:
-  - Pure domain helpers (`buildRatingPollOptions`, `computeRatingAverage`, single-selection validation) and application support (`createPoll`, `computePollSummary`).
-  - Worker API auto-generates 1..N options, persists `rating_scale_json` in Durable Object SQLite, masks unrevealed averages from attendees, and renders rating scales in Audience, Projector, Presenter, Reveal Plugin, and local console.
-- **Word Clouds (`SPEC-021`) & Q&A Polish**:
-  - Full DO SQLite persistence (`wordcloud_prompts` + `wordcloud_submissions`), `GET /wordclouds`, and `POST /wordclouds/:promptId/{open|close|reset}`.
-  - Live Audience word cloud submission/chips, Projector `#wordcloud-overlay` & `#qa-overlay` HUD toggle, and Presenter `#presenter-interactions-panel` for live polls, rating scales, word clouds, and Q&A moderation.
-- **OpenAPI 3.1.0 (`apps/worker/src/openapi.ts`, `docs/openapi.json`)**:
-  - Verified 36 paths and 24 schemas against Worker routes.
+  - Single-app, Cloudflare Worker–hosted 3-pane studio backed by D1 and R2 (`packages/domain/src/deck-editor.ts`, `apps/worker/src/editor-shell.ts`, `/admin` studio entry points).
+- **Rating Scale Polls (`PollType: 'rating'`), Word Clouds (`SPEC-021`) & Q&A Polish**:
+  - Pure domain/application/plugin/Worker/DO SQLite support verified alongside OpenAPI 3.1.0 (`36` paths, `24` schemas).
 
 ## Changed
-- Removed `tools/estradeck/`, `scripts/studio.mjs`, `scripts/studio-publish.mjs`, and Estradeck references in `.gitignore`, `biome.json`, `eslint.config.mjs`, `harness/verify-mermaid.mjs`, and `package.json`.
-- `packages/contracts/src/index.ts`, `packages/domain/src/deck-editor.ts`, `packages/domain/src/index.ts`: Added 2D `DeckDocument` / `EditorSlide` contracts and pure Reveal.js 2D compiler/extractor.
-- `apps/worker/src/editor-shell.ts`, `apps/worker/src/web-shells.ts`, `apps/worker/src/index.ts`, `apps/worker/src/openapi.ts`, `docs/openapi.json`: Added built-in 2D Studio UI, `/admin` studio entry points, editor & image upload APIs, and OpenAPI definitions.
-- `packages/domain/src/__tests__/domain.test.ts`, `tests/integration/worker-api.test.ts`, `tests/integration/cloudflare-emulation.test.ts`: Added unit, integration, and DO/D1/R2 restart persistence tests for the 2D studio.
-- `agent-progress.md`, `session-handoff.md`: Updated session log and handoff state.
+- `apps/worker/src/zip-parser.ts`, `packages/domain/src/slide-parser.ts`, `packages/domain/src/deck-editor.ts`, `apps/worker/src/web-shells.ts`, `apps/worker/src/index.ts`: Security and reliability remediations for CodeQL and SonarCloud.
+- `packages/domain/src/__tests__/domain.test.ts`, `tests/integration/worker-api.test.ts`: Added strict `isGitHubUrl` helper, `parseGitHubUrl` hostname checks, double-unescaping, nested/unclosed comment stripping, and multi-blank `Note:` split tests.
+- `agent-progress.md`, `session-handoff.md`: Recorded Session 042 remediation details.
 
 ## Broken or Unverified
 - None.

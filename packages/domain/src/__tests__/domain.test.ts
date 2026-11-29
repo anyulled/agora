@@ -1154,5 +1154,39 @@ describe('Domain Logic — SPEC-001 through SPEC-024', () => {
       expect(roundTripped.slides[0]?.notes).toBe('Speak slowly');
       expect(roundTripped.slides[3]?.isQaSlide).toBe(true);
     });
+
+    it('avoids double-unescaping entities, strips nested/unclosed comments, and splits multi-blank Note blocks', () => {
+      const html = `<!doctype html>
+<html>
+  <head><title>Safe &amp;lt;script&amp;gt; Title</title></head>
+  <body>
+    <div class="reveal"><div class="slides">
+      <!<!---->-- <section data-slide-id="injected"><h1>Hidden</h1></section> -->
+      <section data-slide-id="s1" data-markdown>
+        <textarea data-template>
+# Slide Heading
+
+
+Note:
+
+Line one
+Line two
+        </textarea>
+      </section>
+      <!-- unclosed trailing comment <section data-slide-id="ghost"><h1>Ghost</h1></section>
+    </div></div>
+  </body>
+</html>`;
+
+      const parsed = parseRevealDeckHtml(html, 'pres-sec');
+      expect(parsed.title).toBe('Safe &lt;script&gt; Title');
+      expect(parsed.slides).toHaveLength(1);
+      expect(parsed.slides[0]?.id).toBe('s1');
+
+      const doc = extractDeckDocumentFromHtml(html, 'Fallback');
+      expect(doc.slides).toHaveLength(1);
+      expect(doc.slides[0]?.content).toBe('# Slide Heading');
+      expect(doc.slides[0]?.notes).toBe('Line one\nLine two');
+    });
   });
 });

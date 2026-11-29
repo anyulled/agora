@@ -19,6 +19,19 @@ import type {
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AudienceAppController } from '../../apps/audience/src/index';
 import worker, { createAgoraWorkerApp } from '../../apps/worker/src/index';
+import { parseGitHubUrl } from '../../apps/worker/src/zip-parser';
+
+const GITHUB_ARCHIVE_HOSTS = new Set(['github.com', 'api.github.com', 'codeload.github.com']);
+
+function isGitHubUrl(input: RequestInfo | URL): boolean {
+  const urlStr =
+    typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+  try {
+    return GITHUB_ARCHIVE_HOSTS.has(new URL(urlStr).hostname);
+  } catch {
+    return false;
+  }
+}
 
 it('retains configured Worker state across requests', async () => {
   const token = `local-test-${crypto.randomUUID()}`;
@@ -3008,9 +3021,7 @@ describe('Worker HTTP API Integration Tests', () => {
     const originalFetch = globalThis.fetch;
     try {
       globalThis.fetch = async (input, init) => {
-        const urlStr =
-          typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
-        if (urlStr.includes('github.com')) {
+        if (isGitHubUrl(input)) {
           return new Response(tarBytes, {
             status: 200,
             headers: { 'Content-Type': 'application/x-gzip' },
@@ -3083,9 +3094,7 @@ describe('Worker HTTP API Integration Tests', () => {
       const updatedTarBytes = fs.readFileSync(tarPath);
 
       globalThis.fetch = async (input, init) => {
-        const urlStr =
-          typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
-        if (urlStr.includes('github.com')) {
+        if (isGitHubUrl(input)) {
           return new Response(updatedTarBytes, {
             status: 200,
             headers: { 'Content-Type': 'application/x-gzip' },
@@ -3125,9 +3134,7 @@ describe('Worker HTTP API Integration Tests', () => {
       const noIndexTarBytes = fs.readFileSync(tarPath);
 
       globalThis.fetch = async (input, init) => {
-        const urlStr =
-          typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
-        if (urlStr.includes('github.com')) {
+        if (isGitHubUrl(input)) {
           return new Response(noIndexTarBytes, {
             status: 200,
             headers: { 'Content-Type': 'application/x-gzip' },
@@ -3537,5 +3544,19 @@ describe('Worker HTTP API Integration Tests', () => {
     const servedImgRes = await app.fetch(new Request(`https://api.agora.test${imgData.url}`));
     expect(servedImgRes.status).toBe(200);
     expect(servedImgRes.headers.get('content-type')).toBe('image/png');
+  });
+
+  it('validates strict github.com hostname in parseGitHubUrl', () => {
+    expect(parseGitHubUrl('https://evil.com/github.com/org/repo')).toBeNull();
+    expect(parseGitHubUrl('https://github.com/anyulled/agora.git')).toEqual({
+      owner: 'anyulled',
+      repo: 'agora',
+      branch: undefined,
+    });
+    expect(parseGitHubUrl('github.com/anyulled/agora/tree/main/decks')).toEqual({
+      owner: 'anyulled',
+      repo: 'agora',
+      branch: 'main',
+    });
   });
 });
