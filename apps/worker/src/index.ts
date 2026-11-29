@@ -2801,7 +2801,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
           fileBytes = new TextEncoder().encode(body.html);
           uploadFileName = 'index.html';
         } else if (body.base64) {
-          fileBytes = Uint8Array.from(atob(body.base64), (c) => c.charCodeAt(0));
+          fileBytes = Uint8Array.from(atob(body.base64), (c) => c.codePointAt(0) ?? 0);
         } else {
           return errorResponse('JSON payload must contain html or base64', 400);
         }
@@ -3608,7 +3608,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         }
         rawName = body.filename || rawName;
         mime = body.contentType || getMimeType(rawName);
-        bytes = Uint8Array.from(atob(body.base64), (c) => c.charCodeAt(0));
+        bytes = Uint8Array.from(atob(body.base64), (c) => c.codePointAt(0) ?? 0);
       }
 
       const allowedImageMimes = new Set([

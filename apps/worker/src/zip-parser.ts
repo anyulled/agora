@@ -13,7 +13,7 @@ export function isZipBuffer(buffer: Uint8Array): boolean {
 
 function normalizeArchivePath(rawName: string): string {
   return rawName
-    .replace(/\\/g, '/')
+    .replaceAll('\\', '/')
     .replace(/^\/+/, '')
     .split('/')
     .filter((part) => part !== '.' && part !== '..')
@@ -28,20 +28,28 @@ async function decompressStreamBuffer(
   const writer = ds.writable.getWriter();
   const copy = new Uint8Array(input.byteLength);
   copy.set(input);
-  writer.write(copy as unknown as BufferSource);
-  writer.close();
 
-  const reader = ds.readable.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalLength = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      chunks.push(value);
-      totalLength += value.length;
+  const writeDone = (async () => {
+    await writer.write(copy as unknown as BufferSource);
+    await writer.close();
+  })();
+
+  const readDone = (async () => {
+    const reader = ds.readable.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalLength = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        totalLength += value.length;
+      }
     }
-  }
+    return { chunks, totalLength };
+  })();
+
+  const [, { chunks, totalLength }] = await Promise.all([writeDone, readDone]);
 
   const output = new Uint8Array(totalLength);
   let offset = 0;
@@ -261,7 +269,10 @@ export function parseTarArchive(buffer: Uint8Array): ZipEntry[] {
     }
 
     const sizeBytes = buffer.subarray(offset + 124, offset + 136);
-    const sizeStr = decoder.decode(sizeBytes).replace(/\0.*$/, '').trim();
+    const sizeEnd = sizeBytes.indexOf(0);
+    const sizeStr = decoder
+      .decode(sizeEnd === -1 ? sizeBytes : sizeBytes.subarray(0, sizeEnd))
+      .trim();
     const size = sizeStr ? Number.parseInt(sizeStr, 8) : 0;
 
     const typeFlag = buffer[offset + 156];
@@ -296,17 +307,53 @@ export interface ParsedGitHubUrl {
 }
 
 /**
+ * Trims leading and trailing forward slashes linearly without regex backtracking.
+ */
+function trimSlashes(input: string): string {
+  let start = 0;
+  while (start < input.length && input[start] === '/') {
+    start++;
+  }
+  let end = input.length;
+  while (end > start && input[end - 1] === '/') {
+    end--;
+  }
+  return input.slice(start, end);
+}
+
+/**
  * Validates and extracts owner, repository, and optional branch from a GitHub URL.
  */
 export function parseGitHubUrl(rawUrl: string): ParsedGitHubUrl | null {
-  const cleaned = rawUrl.trim().replace(/\.git$/i, '');
-  const match = cleaned.match(
-    /(?:https?:\/\/)?github\.com\/([^/]+)\/([^/]+?)(?:\/tree\/([^/]+))?(?:\/.*)?$/i,
-  );
-  if (!match) return null;
-  const owner = match[1]!;
-  const repo = match[2]!;
-  const branch = match[3] || undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  const lower = trimmed.toLowerCase();
+  const withScheme =
+    lower.startsWith('http://') || lower.startsWith('https://') ? trimmed : `https://${trimmed}`;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(withScheme);
+  } catch {
+    return null;
+  }
+
+  if (parsed.hostname.toLowerCase() !== 'github.com') {
+    return null;
+  }
+
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  if (segments.length < 2) return null;
+
+  const owner = segments[0]!;
+  let repo = segments[1]!;
+  if (repo.toLowerCase().endsWith('.git')) {
+    repo = repo.slice(0, -4);
+  }
+  if (!owner || !repo) return null;
+
+  const branch = segments[2]?.toLowerCase() === 'tree' && segments[3] ? segments[3] : undefined;
   return { owner, repo, branch };
 }
 
@@ -350,7 +397,7 @@ export async function unpackArchive(buffer: Uint8Array, rootFolder?: string): Pr
   }
 
   if (rootFolder) {
-    const cleanFolder = rootFolder.trim().replace(/^\/+|\/+$/g, '');
+    const cleanFolder = trimSlashes(rootFolder.trim());
     if (cleanFolder) {
       const prefix = `${cleanFolder}/`;
       const subEntries = entries.filter((e) => e.name.startsWith(prefix));

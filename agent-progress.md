@@ -1,5 +1,23 @@
 # Agora Engineering Progress Log
 
+## Session 042 CodeQL & SonarCloud Reliability Remediation — 2026-11-29
+- Resolved all 13 CodeQL high-severity security alerts and 28 SonarCloud Reliability issues reported on PR #54:
+  1. **`apps/worker/src/zip-parser.ts`**:
+     - Replaced `normalizeArchivePath` regex with `replaceAll('\\', '/')` (`S7781`).
+     - Awaited `writer.write` and `writer.close` concurrently with `reader.read` via `Promise.all` inside `decompressStreamBuffer` (`S9383`).
+     - Replaced TAR octal size NUL-stripping regex with `indexOf(0)` + `subarray`, replaced `rootFolder` slash-trimming regex with linear `trimSlashes`, and replaced `parseGitHubUrl` polynomial regex with strict `new URL(...)` `github.com` hostname validation (CodeQL ReDoS + `S8786`).
+  2. **`packages/domain/src/slide-parser.ts` & `packages/domain/src/deck-editor.ts`**:
+     - Replaced multi-pass `decodeHtmlEntities` chain with single-pass bounded entity decoding using `String.fromCodePoint` (CodeQL double-unescaping, `S7781`, `S7758`).
+     - Replaced `stripHtml` regex with linear character-state stripping and added fixpoint linear `stripHtmlComments` shared by `parseRevealDeckHtml` and `extractDeckDocumentFromHtml` (CodeQL ReDoS & incomplete multi-character sanitization, `S8786`).
+     - Replaced `sanitizeSlideId` trim regex, `deriveSlideTitle` markdown heading regex, and `Note:` split regex in `deck-editor.ts` with linear string scans (`S8786`).
+  3. **`apps/worker/src/web-shells.ts` & `apps/worker/src/index.ts`**:
+     - Switched `escapeHtml` and `serializeInlineJson` to `replaceAll()` and `String.raw` (`S7781`, `S7780`).
+     - Switched base64 byte decoders in `apps/worker/src/index.ts` from `charCodeAt(0)` to `codePointAt(0) ?? 0` (`S7758`).
+  4. **Tests (`packages/domain/src/__tests__/domain.test.ts`, `tests/integration/worker-api.test.ts`)**:
+     - Replaced `urlStr.includes('github.com')` in fetch mocks with strict `isGitHubUrl` hostname allowlist checking (`github.com`, `api.github.com`, `codeload.github.com`).
+     - Added unit/integration coverage for single-pass entity decoding, nested/unclosed HTML comment stripping, multi-blank `Note:` splitting, and `parseGitHubUrl` hostname validation.
+- Verification: `pnpm run format && ./init.sh && pnpm run verify` (15/15 test files, 234/234 tests, 0 lint/typecheck/architecture/duplication/OpenAPI/Mermaid errors, 3-layer Victory Detector).
+
 ## Session 041 Built-In 2D (4-Direction) Reveal.js Studio & Estradeck Removal — 2026-11-27
 - Removed external **Estradeck** integration (`tools/estradeck/`, `scripts/studio.mjs`, `scripts/studio-publish.mjs`, `package.json` studio scripts, and ignore entries) because it did not support Reveal.js 2D (horizontal + vertical) slide stacks.
 - Built a native, all-in-one **2D (4-Direction) Reveal.js Slide Studio** directly inside Agora (`GET /admin/editor/:presentationId`):
