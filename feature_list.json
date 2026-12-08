@@ -1,6 +1,6 @@
 {
   "project": "agora",
-  "last_updated": "2026-11-09T14:47:00.000Z",
+  "last_updated": "2026-12-08T18:49:29Z",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
@@ -66,9 +66,15 @@
           "target": "agora-room.dev homepage, hero asset, two migrated decks, slug lookup and Admin Access redirect",
           "timestamp": "2026-12-08T18:23:57Z",
           "result": "passed"
+        },
+        {
+          "type": "production_smoke",
+          "target": "Hosted Bizum deck metadata, adjacent poll slide, and ten inline sample votes in rehearsal",
+          "timestamp": "2026-12-08T21:22:42+00:00",
+          "result": "passed"
         }
       ],
-      "notes": "Includes D1 SQLite persistence, slide_metadata view, deterministic SHA-256 revision hashing, PUT/PATCH CRUD, R2/D1 stale asset invalidation, ZIP deck ingestion, automatic 2D slide parsing, and deck asset serving with RevealAudience plugin injection."
+      "notes": "Revalidates cached presentation metadata when its revision hash changes. Includes D1 SQLite persistence, slide_metadata view, deterministic SHA-256 revision hashing, PUT/PATCH CRUD, R2/D1 stale asset invalidation, ZIP deck ingestion, automatic 2D slide parsing, and deck asset serving with RevealAudience plugin injection."
     },
     {
       "id": "SPEC-002",
@@ -123,6 +129,12 @@
           "type": "integration_test",
           "target": "tests/integration/worker-api.test.ts: audience HTML 404 and session API JSON 404",
           "timestamp": "2026-12-08T18:59:23Z",
+          "result": "passed"
+        },
+        {
+          "type": "production_smoke",
+          "target": "Live Admin launch, audience join and question submission, projector Q&A, and attendee Follow over Cloudflare Durable Objects",
+          "timestamp": "2026-12-08T19:56:27Z",
           "result": "passed"
         }
       ],
@@ -334,11 +346,12 @@
       "priority": 8,
       "area": "reveal",
       "title": "Embedded Q&A slide",
-      "user_visible_behavior": "Slide with data-component='audience-qa' renders a ranked list view of questions with votes and statuses. Clicking a question enters detail view showing the question text and pre-rendered slide image without navigating Reveal.js away from Q&A slide. Escape/Back returns to list view.",
+      "user_visible_behavior": "A Q&A slide prepared in 2D Studio displays the ranked live question list on arrival. The presenter can view question details while remaining on the Q&A slide.",
       "status": "passing",
       "verification": [
         "pnpm vitest run packages/reveal-plugin/src/__tests__/reveal-plugin.test.ts",
-        "pnpm vitest run tests/e2e/e2e-flows.test.ts"
+        "pnpm vitest run tests/e2e/e2e-flows.test.ts",
+        "pnpm exec vitest run tests/integration/worker-api.test.ts"
       ],
       "evidence": [
         {
@@ -354,6 +367,13 @@
           "timestamp": "2026-10-19T10:41:40Z",
           "result": "passed",
           "assertions": 1
+        },
+        {
+          "type": "integration_test",
+          "target": "tests/integration/worker-api.test.ts",
+          "timestamp": "2026-12-08T18:49:29Z",
+          "result": "passed",
+          "details": "Verified deck-authored interaction save/load, activation through HTTP and WebSocket navigation, revisits, and Worker restart."
         }
       ],
       "notes": "Includes data-component='audience-qa' slide detection and mounting, ranked question list view by votes, submitter name and Anonymous fallback, slide title resolution, status badges (pending/answered/dismissed), scroll position preservation during live WebSocket updates (question.submitted, question.upvoted, question.updated), internal detail view keeping Reveal.js coordinates unchanged (deck.slide not called), slide PNG download URL with image error graceful fallback, presenter Mark as Answered PATCH API action, and keyboard Escape/Back button interception preventing slide navigation."
@@ -416,7 +436,7 @@
       "priority": 10,
       "area": "interactions",
       "title": "Contextual polls",
-      "user_visible_behavior": "Supports single-choice, multiple-choice, and binary polls anchored to slides. Presenter opens/closes polls and reveals live aggregated results on the projected deck. Responses persist in SQLite with one response per participant rule.",
+      "user_visible_behavior": "Prepare single-choice, multiple-choice, binary, and rating polls in 2D Studio. Voting opens on arrival, closes on departure, and retains responses on revisit. The presenter can show totals from the synced deck.",
       "status": "passing",
       "verification": [
         "pnpm exec vitest run tests/integration/worker-api.test.ts",
@@ -516,6 +536,19 @@
           "timestamp": "2026-10-19T14:49:49.118Z",
           "result": "passed",
           "assertions": 1
+        },
+        {
+          "type": "integration_test",
+          "target": "tests/integration/worker-api.test.ts",
+          "timestamp": "2026-12-08T18:49:29Z",
+          "result": "passed",
+          "details": "Verified deck-authored interaction save/load, activation through HTTP and WebSocket navigation, revisits, and Worker restart."
+        },
+        {
+          "type": "production_smoke",
+          "target": "Non-functional Requirements slide hides the empty poll placeholder",
+          "timestamp": "2026-12-08T20:58:42Z",
+          "result": "passed"
         }
       ],
       "notes": "Presenter can create closed slide-scoped single-choice, multiple-choice, and binary polls, open/close voting, and reveal aggregate results. Audience can vote once per poll; projector receives revealed results. Local API persists D1 and Durable Object SQLite state in .agora-local across restarts. Poll creation validates slide, type, options, and labels."
@@ -581,8 +614,8 @@
       "id": "SPEC-012",
       "priority": 12,
       "area": "presenter",
-      "title": "Presenter view",
-      "user_visible_behavior": "Presenter interface shows current slide viewport, 2D directional arrows matching Reveal.js navigation, live reaction counts, question count, and connected attendee count. Controls and administrative actions never leak to the public projector view.",
+      "title": "Projector controls",
+      "user_visible_behavior": "Admin and Deck Studio open the authenticated projector directly. Presenters navigate by keyboard, press Q to toggle Q&A, and press J to show the join QR code. Public projector links remain read-only.",
       "status": "passing",
       "verification": [
         "pnpm exec vitest run apps/presenter/src/__tests__/presenter.test.ts tests/integration/worker-api.test.ts",
@@ -624,9 +657,27 @@
           "timestamp": "2026-10-19T15:45:30Z",
           "result": "passed",
           "assertions": 194
+        },
+        {
+          "type": "local_smoke",
+          "target": "Authenticated projector browser walkthrough: QR and Escape, navigation sync, reload, Q&A moderation and session completion",
+          "timestamp": "2026-12-08T19:37:34Z",
+          "result": "passed"
+        },
+        {
+          "type": "local_smoke",
+          "target": "Browser test of the projector Q and J shortcuts and the labeled end-session icon",
+          "timestamp": "2026-12-08T20:54:55Z",
+          "result": "passed"
+        },
+        {
+          "type": "integration_test",
+          "target": "Authenticated projector uses icon-only Q&A and Join QR buttons with accessible names and keyboard shortcuts",
+          "timestamp": "2026-12-08T21:04:36Z",
+          "result": "passed"
         }
       ],
-      "notes": "Presenter and projector session pages are served by the Worker via /presenter/:sessionId and /projector/:sessionId. Phase 4 provides full-screen interactive Reveal.js hosted projector view with real-time WebSocket slide transition sync, non-intrusive floating HUD (join QR code, /audience/:sessionId link, attendee counter), floating emoji reaction stream (👍, 🤔, ❤️, 😴), real-time bar chart poll overlay modal on poll.reveal, and offline keyboard fallback. Phase 5 adds GitHub Sync API (POST /api/v1/presentations/github-sync) with tarball/archive ingestion, D1/R2 persistence, and one-click sync from /admin."
+      "notes": "Legacy presenter links redirect to the authenticated projector. The projector preserves offline Reveal.js navigation, synchronizes slide changes, and keeps the selected question separate from the Q&A list. Deck-authored polls and word clouds retain their normal slide lifecycle."
     },
     {
       "id": "SPEC-013",
@@ -808,11 +859,12 @@
       "priority": 21,
       "area": "interactions",
       "title": "Word clouds",
-      "user_visible_behavior": "Word cloud slide displays live aggregated term frequencies from attendee submissions. Submissions are normalized (case-insensitive, trimmed, sanitized), rate-limited, and presenter can open, close, reset, and show results on projection.",
+      "user_visible_behavior": "Prepare a word-cloud prompt in 2D Studio. The cloud opens on arrival, displays aggregated audience submissions, and closes on departure. Revisiting reopens it with previous submissions intact.",
       "status": "passing",
       "verification": [
         "vitest run packages/domain/tests/word-cloud.test.ts",
-        "vitest run apps/worker/tests/word-cloud-aggregate.test.ts"
+        "vitest run apps/worker/tests/word-cloud-aggregate.test.ts",
+        "pnpm exec vitest run tests/integration/worker-api.test.ts"
       ],
       "evidence": [
         {
@@ -821,6 +873,31 @@
           "timestamp": "2026-10-18T20:45:34Z",
           "result": "passed",
           "assertions": 8
+        },
+        {
+          "type": "integration_test",
+          "target": "tests/integration/worker-api.test.ts",
+          "timestamp": "2026-12-08T18:49:29Z",
+          "result": "passed",
+          "details": "Verified deck-authored interaction save/load, activation through HTTP and WebSocket navigation, revisits, and Worker restart."
+        },
+        {
+          "type": "production_smoke",
+          "target": "Presenter stage renders the live session word cloud on Identify functional requirements",
+          "timestamp": "2026-12-08T20:52:45Z",
+          "result": "passed"
+        },
+        {
+          "type": "production_smoke",
+          "target": "Live word-cloud terms render on the matching Reveal slide in the read-only projector",
+          "timestamp": "2026-12-08T21:02:50Z",
+          "result": "passed"
+        },
+        {
+          "type": "production_smoke",
+          "target": "25 live word-cloud terms fit on the projected slide at 1175×925",
+          "timestamp": "2026-12-08T21:11:49Z",
+          "result": "passed"
         }
       ],
       "notes": "Case and punctuation normalization prevents word fragmentation."

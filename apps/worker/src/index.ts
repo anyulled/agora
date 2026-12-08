@@ -1893,7 +1893,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
       .first<Record<string, unknown>>();
     if (!row) return null;
     const slug = typeof row.slug === 'string' ? row.slug : undefined;
-    if (inMem && inMem.revision === row.revision) {
+    const revisionHash = row.revision_hash ? String(row.revision_hash) : undefined;
+    if (inMem && inMem.revision === row.revision && inMem.revisionHash === revisionHash) {
       inMem.slug = slug;
       return inMem;
     }
@@ -1926,7 +1927,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
       description: row.description ? String(row.description) : undefined,
       eventName: row.event_name ? String(row.event_name) : undefined,
       revision: String(row.revision),
-      revisionHash: row.revision_hash ? String(row.revision_hash) : undefined,
+      revisionHash,
       status: (row.status as Presentation['status']) || 'draft',
       endingSlideId: String(row.ending_slide_id),
       branding,
