@@ -3590,9 +3590,16 @@ describe('Worker HTTP API Integration Tests', () => {
         new Request(`https://api.agora.test/presenter/${sess.id}?token=${sess.presenterToken}`),
       )
       .then((r) => r.text());
-    const match = html.match(/<script>([\s\S]*?)<\/script>/);
-    expect(match?.[1]).toBeDefined();
-    expect(() => new vm.Script(match![1]!)).not.toThrow();
+    const scriptStartTag = '<script>';
+    const scriptStart = html.indexOf(scriptStartTag);
+    const scriptEnd =
+      scriptStart === -1 ? -1 : html.indexOf('</script>', scriptStart + scriptStartTag.length);
+    const inlineScript =
+      scriptStart !== -1 && scriptEnd !== -1
+        ? html.slice(scriptStart + scriptStartTag.length, scriptEnd)
+        : undefined;
+    expect(inlineScript).toBeDefined();
+    expect(() => new vm.Script(inlineScript!)).not.toThrow();
 
     const pluginJs = await app
       .fetch(new Request('https://api.agora.test/assets/agora-reveal-plugin.js'))
