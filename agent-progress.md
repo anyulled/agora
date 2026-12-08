@@ -820,3 +820,14 @@
   - `tests/integration/worker-api.test.ts`: Added regression checks for audience name/token storage, script syntax, local dev auto-token, and ensuring custom-secret/production admin pages never leak `localDevToken`.
 - **Verification**:
   - `pnpm run format && ./init.sh && pnpm run verify`: Run after edits to verify all checks pass.
+
+
+### Session 046 — 2026-12-08
+- **Goal**: Provision `agora-room.dev` (public sessions) + `admin.agora-room.dev` (Admin UI) on Cloudflare, disable `workers.dev`, configure Cloudflare Access (`agora-room.cloudflareaccess.com`) with Email OTP + reusable policies (`anyulled@gmail.com`, `anyulled@barcelonajug.org`, Service Tokens), and enforce Web Crypto RS256 `Cf-Access-Jwt-Assertion` verification in the Worker.
+- **Changes**:
+  - `apps/worker/src/cloudflare-access.ts`: Added pure Web Crypto RS256 Cloudflare Access JWT verifier (`Cf-Access-Jwt-Assertion` / `CF_Authorization`) with JWKS caching against `https://<team-domain>/cdn-cgi/access/certs`.
+  - `apps/worker/src/index.ts`, `apps/worker/src/web-shells.ts`, `apps/worker/src/editor-shell.ts`: Added split-subdomain routing (`agora-room.dev` -> public, `admin.agora-room.dev` -> Access-gated `/admin` & 2D Studio), enforced Access JWT on `/admin*` and admin API routes, rejected default dev secret in Access mode, and pointed launched session/QR/deck links to `PUBLIC_ORIGIN` (`https://agora-room.dev`).
+  - `infrastructure/cloudflare/wrangler.toml`: Set `workers_dev = false`, configured `PUBLIC_ORIGIN`, `ADMIN_ORIGIN`, `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and removed hardcoded `ADMIN_TOKEN`.
+  - `tests/integration/worker-api.test.ts`: Added RS256 Cloudflare Access JWT verification, bypass-prevention, and split-subdomain integration tests.
+- **Verification**:
+  - `pnpm run format && ./init.sh && pnpm run verify`: Run to verify all checks pass.
