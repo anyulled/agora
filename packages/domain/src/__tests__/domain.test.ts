@@ -1134,6 +1134,9 @@ describe('Domain Logic — SPEC-001 through SPEC-024', () => {
       const html = compileDeckToRevealHtml(doc);
       expect(html).toContain('/dist/theme/moon.css');
       expect(html).toContain("transition: 'convex'");
+      expect(html).toContain('reveal.js-mermaid-plugin@11.15.0/plugin/mermaid/mermaid.js');
+      expect(html).toContain('RevealMermaid');
+      expect(html).toContain('Reveal.slide(ev.indexh, 0)');
       expect(html).toContain('&lt;/textarea');
       expect(html).toContain('Note:\nSpeak slowly');
       expect(html).toContain('data-component="audience-qa"');

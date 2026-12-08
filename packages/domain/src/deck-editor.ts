@@ -13,6 +13,8 @@ import {
 import { parseRevealDeckHtml, stripHtmlComments } from './slide-parser.js';
 
 const REVEAL_CDN_BASE = 'https://cdn.jsdelivr.net/npm/reveal.js@5.1.0';
+const REVEAL_MERMAID_CDN =
+  'https://cdn.jsdelivr.net/npm/reveal.js-mermaid-plugin@11.15.0/plugin/mermaid/mermaid.js';
 
 export function isValidRevealTheme(value: unknown): value is RevealTheme {
   return typeof value === 'string' && (REVEAL_THEMES as readonly string[]).includes(value);
@@ -271,6 +273,7 @@ export function compileDeckToRevealHtml(
     <link rel="stylesheet" href="${REVEAL_CDN_BASE}/plugin/highlight/monokai.css" />
     <style>
       .agora-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; align-items: start; text-align: left; }
+      .reveal .mermaid svg { max-width: 100%; max-height: 66vh; height: auto; }
 ${safeCustomCss}
     </style>
   </head>
@@ -284,6 +287,7 @@ ${sectionBlocks.join('\n')}
     <script src="${REVEAL_CDN_BASE}/plugin/markdown/markdown.js"></script>
     <script src="${REVEAL_CDN_BASE}/plugin/highlight/highlight.js"></script>
     <script src="${REVEAL_CDN_BASE}/plugin/notes/notes.js"></script>
+    <script src="${REVEAL_MERMAID_CDN}"></script>
     <script>
       Reveal.initialize({
         hash: ${previewMode ? 'false' : 'true'},
@@ -292,13 +296,21 @@ ${sectionBlocks.join('\n')}
         progress: true,
         center: true,
         transition: '${transition}',
-        plugins: [RevealMarkdown, RevealHighlight, RevealNotes]
+        plugins: [RevealMarkdown, RevealHighlight, RevealNotes, RevealMermaid]
       }).then(function() {
-        if (window.parent && window.parent !== window) {
-          Reveal.on('slidechanged', function(ev) {
+        var lastIndexH = (Reveal.getIndices && Reveal.getIndices().h) || 0;
+        Reveal.on('slidechanged', function(ev) {
+          if (typeof ev.indexh === 'number' && ev.indexh !== lastIndexH) {
+            lastIndexH = ev.indexh;
+            if ((ev.indexv || 0) !== 0) {
+              Reveal.slide(ev.indexh, 0);
+              return;
+            }
+          }
+          if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'agora-preview-slidechanged', h: ev.indexh, v: ev.indexv || 0 }, '*');
-          });
-        }
+          }
+        });
       });
       window.addEventListener('message', function(ev) {
         if (ev.data && ev.data.type === 'agora-editor-goto' && typeof Reveal !== 'undefined') {

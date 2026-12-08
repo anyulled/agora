@@ -440,14 +440,15 @@ export function renderDeckEditorPageShell(presentation: Presentation): string {
           '<link rel="stylesheet" href="' + REVEAL_CDN + '/dist/reveal.css" />' +
           '<link rel="stylesheet" href="' + REVEAL_CDN + '/dist/theme/' + theme + '.css" />' +
           '<link rel="stylesheet" href="' + REVEAL_CDN + '/plugin/highlight/monokai.css" />' +
-          '<style>.agora-cols{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;text-align:left;}' + safeCss + '</style></head>' +
+          '<style>.agora-cols{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;text-align:left;}.reveal .mermaid svg{max-width:100%;max-height:66vh;height:auto;}' + safeCss + '</style></head>' +
           '<body><div class="reveal"><div class="slides">' + blocks.join('') + '</div></div>' +
           '<script src="' + REVEAL_CDN + '/dist/reveal.js"><\\/script>' +
           '<script src="' + REVEAL_CDN + '/plugin/markdown/markdown.js"><\\/script>' +
           '<script src="' + REVEAL_CDN + '/plugin/highlight/highlight.js"><\\/script>' +
           '<script src="' + REVEAL_CDN + '/plugin/notes/notes.js"><\\/script>' +
-          '<script>Reveal.initialize({hash:false,controls:true,controlsLayout:"edges",progress:true,center:true,transition:"' + transition + '",plugins:[RevealMarkdown,RevealHighlight,RevealNotes]}).then(function(){Reveal.slide(' + targetH + ',' + targetV + ');Reveal.on("slidechanged",function(ev){window.parent.postMessage({type:"agora-preview-slidechanged",h:ev.indexh,v:ev.indexv||0},"*");});});' +
-          'window.addEventListener("message",function(ev){if(ev.data&&ev.data.type==="agora-editor-goto"){Reveal.slide(Number(ev.data.h)||0,Number(ev.data.v)||0);}});<\\/script>' +
+          '<script src="https://cdn.jsdelivr.net/npm/reveal.js-mermaid-plugin@11.15.0/plugin/mermaid/mermaid.js"><\\/script>' +
+          '<script>var lastIndexH=' + targetH + ';Reveal.initialize({hash:false,controls:true,controlsLayout:"edges",progress:true,center:true,transition:"' + transition + '",plugins:[RevealMarkdown,RevealHighlight,RevealNotes,RevealMermaid]}).then(function(){Reveal.slide(' + targetH + ',' + targetV + ');Reveal.on("slidechanged",function(ev){if(typeof ev.indexh==="number"&&ev.indexh!==lastIndexH){lastIndexH=ev.indexh;if((ev.indexv||0)!==0){Reveal.slide(ev.indexh,0);return;}}window.parent.postMessage({type:"agora-preview-slidechanged",h:ev.indexh,v:ev.indexv||0},"*");});});' +
+          'window.addEventListener("message",function(ev){if(ev.data&&ev.data.type==="agora-editor-goto"){lastIndexH=Number(ev.data.h)||0;Reveal.slide(lastIndexH,Number(ev.data.v)||0);}});<\\/script>' +
           '</body></html>';
       }
 
