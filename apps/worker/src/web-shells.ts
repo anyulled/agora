@@ -1350,6 +1350,9 @@ export function renderAudiencePageShell(sessionId: string): string {
             slideMeta.textContent = data.session.status;
           }
 
+          document.getElementById('qa-heading').textContent =
+            currentSlide?.isQaSlide && data.session.status === 'live' ? 'Live Q&A' : 'Ask a Question';
+
           const revealedIds = Array.isArray(data.session.revealedSlideIds) ? data.session.revealedSlideIds : [];
           renderPolls(data.activePolls || []);
           renderWordClouds(data.activeWordClouds || [], revealedIds, slides);
@@ -1379,7 +1382,8 @@ export function renderAudiencePageShell(sessionId: string): string {
       }
 
       function renderPolls(polls) {
-        const slidePolls = polls.filter((p) => p.slideId === currentSlideId);
+        const slidePolls = polls.filter((p) => p.slideId === currentSlideId && p.status !== 'draft');
+        document.getElementById('polls-section').hidden = slidePolls.length === 0;
         if (slidePolls.length === 0) {
           pollsContainer.innerHTML = '<p style="color: var(--color-muted); font-size: 0.9rem;">No active polls on this slide.</p>';
           return;
@@ -1396,7 +1400,7 @@ export function renderAudiencePageShell(sessionId: string): string {
           let html = '<div style="margin-bottom: 1rem; padding: 0.75rem; background: rgba(9,13,22,0.7); border-radius: 8px;">' +
             '<p style="font-weight: 600; margin: 0 0 0.5rem;">' + esc(poll.question) + (isClosed ? ' (Closed)' : '') + '</p>';
 
-          if (isRevealed || isClosed) {
+          if (isRevealed) {
             if (isRating && typeof poll.averageRating === 'number') {
               const scaleMax = (poll.ratingScale && poll.ratingScale.max) || (poll.options ? poll.options.length : 5);
               html += '<span class="rating-avg-badge">&#9733; Average: ' + poll.averageRating + ' / ' + scaleMax + ' (' + total + ' votes)</span>';
@@ -1411,6 +1415,10 @@ export function renderAudiencePageShell(sessionId: string): string {
                 '<div class="poll-bar"><div class="poll-bar-fill" style="width: ' + pct + '%;"></div></div>' +
               '</div>';
             });
+            if (isClosed || voted || !String(poll.pollId).startsWith('deck-poll-')) return html + '</div>';
+          }
+          if (isClosed) {
+            html += '<p>Voting has closed. Results are hidden.</p>';
           } else if (voted) {
             html += '<p style="color: var(--color-muted); font-size: 0.85rem; margin: 0;">Vote recorded — waiting for results.</p>';
           } else if (isRating) {
@@ -1484,6 +1492,7 @@ export function renderAudiencePageShell(sessionId: string): string {
             if (b.slideId === currentSlideId && a.slideId !== currentSlideId) return 1;
             return 0;
           });
+        document.getElementById('wordcloud-section').hidden = visibleWcs.length === 0;
         if (visibleWcs.length === 0) {
           wordcloudsContainer.innerHTML = '<p style="color: var(--color-muted); font-size: 0.9rem;">No active word clouds on revealed slides yet.</p>';
           return;

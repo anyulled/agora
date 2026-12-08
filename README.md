@@ -293,9 +293,9 @@ Run the canonical initialization script to set up dependencies, git hooks, and v
 ./init.sh
 pnpm dev
 ```
-Open http://127.0.0.1:8787/admin (or http://127.0.0.1:8787/ for the attendee join page) to upload or sync a deck, edit slides in the 2D Studio, and start a live session. The
-presenter can create polls for the active slide, open voting, close voting, and reveal
-results. Open the audience and projector links in separate tabs to see the live flow.
+Open http://127.0.0.1:8787/admin to upload or sync a deck. In 2D Studio, select a slide and use **Audience interaction** to prepare a poll, word cloud, or Q&A. Save the deck and start a live session. Start the session to open the authenticated projector. Navigate with the keyboard, press **J** to show the join QR code, and press **Q** to select a question to display.
+
+Polls and word clouds open on arrival, close on departure, and retain responses if you revisit the slide. Use **Show poll results** in the presenter deck when you want to share the totals. A Q&A slide displays the questions already collected during the talk.
 The local API uses persistent SQLite D1 and Durable Object emulation under `.agora-local/`.
 The local admin token defaults to `agora-admin-secret-token` and can be set with
 `AGORA_ADMIN_TOKEN`. Enter the admin token when prompted; admin, presenter, and

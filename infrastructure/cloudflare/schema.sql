@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS slides (
   vertical_index INTEGER NOT NULL,
   slide_order INTEGER NOT NULL,
   is_qa_slide INTEGER NOT NULL DEFAULT 0,
+  interaction_json TEXT,
   PRIMARY KEY (presentation_id, id),
   FOREIGN KEY (presentation_id) REFERENCES presentations(id) ON DELETE CASCADE
 );

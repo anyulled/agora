@@ -301,10 +301,56 @@ export function renderDeckEditorPageShell(
             </div>
           </div>
 
-          <label class="checkbox-row">
-            <input id="slide-is-qa" type="checkbox" />
-            <span>Live Q&amp;A Slide (<code>data-component="audience-qa"</code>)</span>
-          </label>
+          <div class="field">
+            <label for="slide-interaction">Audience interaction</label>
+            <select id="slide-interaction" aria-describedby="slide-interaction-help">
+              <option value="">None</option>
+              <option value="poll">Poll · one answer</option>
+              <option value="multiple">Poll · multiple answers</option>
+              <option value="binary">Poll · two answers</option>
+              <option value="rating">Poll · rating scale</option>
+              <option value="word-cloud">Word cloud</option>
+              <option value="qa">Q&amp;A</option>
+            </select>
+            <small id="slide-interaction-help">Starts when you reach this slide in a live session.</small>
+          </div>
+          <div id="interaction-prompt-field" hidden>
+            <div class="field">
+              <label for="interaction-prompt">Question or prompt</label>
+              <input id="interaction-prompt" type="text" maxlength="280" />
+            </div>
+          </div>
+          <div id="interaction-options-field" hidden>
+            <div class="field">
+              <label for="interaction-options">Answer options</label>
+              <textarea id="interaction-options" rows="3" aria-describedby="interaction-options-help"></textarea>
+              <small id="interaction-options-help">Enter 2–10 options, one per line.</small>
+            </div>
+          </div>
+
+          <div id="interaction-rating-field" hidden>
+            <div class="two-col">
+              <div class="field">
+                <label for="interaction-min">Lowest score</label>
+                <input id="interaction-min" type="number" min="0" step="1" />
+              </div>
+              <div class="field">
+                <label for="interaction-max">Highest score</label>
+                <input id="interaction-max" type="number" min="1" step="1" />
+              </div>
+            </div>
+            <small>Use 2–10 consecutive scores.</small>
+            <div class="two-col">
+              <div class="field">
+                <label for="interaction-min-label">Low score label (optional)</label>
+                <input id="interaction-min-label" type="text" maxlength="100" />
+              </div>
+              <div class="field">
+                <label for="interaction-max-label">High score label (optional)</label>
+                <input id="interaction-max-label" type="text" maxlength="100" />
+              </div>
+            </div>
+          </div>
 
           <div class="field">
             <label for="slide-notes">Speaker Notes</label>
@@ -363,7 +409,13 @@ export function renderDeckEditorPageShell(
       const slideContentEl = document.getElementById('slide-content');
       const slideBgColorEl = document.getElementById('slide-bg-color');
       const slideBgImageEl = document.getElementById('slide-bg-image');
-      const slideQaEl = document.getElementById('slide-is-qa');
+      const interactionEl = document.getElementById('slide-interaction');
+      const interactionPrompt = document.getElementById('interaction-prompt');
+      const interactionOptions = document.getElementById('interaction-options');
+      const ratingMin = document.getElementById('interaction-min');
+      const ratingMax = document.getElementById('interaction-max');
+      const ratingMinLabel = document.getElementById('interaction-min-label');
+      const ratingMaxLabel = document.getElementById('interaction-max-label');
       const slideNotesEl = document.getElementById('slide-notes');
       const imgListEl = document.getElementById('uploaded-images-list');
 
@@ -495,11 +547,13 @@ export function renderDeckEditorPageShell(
           const items = cols.get(h);
           const cells = items.map(({ slide, idx }) => {
             const active = idx === selectedIndex ? ' active' : '';
-            const qaBadge = slide.isQaSlide ? '<span class="badge qa">Q&amp;A</span>' : '';
+            const kind = slide.interaction?.kind;
+            const label = kind === 'poll' || kind === 'rating' ? 'Poll' : kind === 'word-cloud' ? 'Word cloud' : slide.isQaSlide ? 'Q&amp;A' : '';
+            const interactionBadge = label ? '<span class="badge qa">' + label + '</span>' : '';
             return '<button type="button" class="slide-cell' + active + '" data-idx="' + idx + '">' +
               '<span class="slide-cell-coord">(' + slide.horizontalIndex + ', ' + slide.verticalIndex + ')</span>' +
               '<span class="slide-cell-title">' + escHtml(slide.title || 'Untitled') + '</span>' +
-              '<span class="slide-cell-badges"><span class="badge">' + escHtml(slide.format) + '</span>' + qaBadge + '</span>' +
+              '<span class="slide-cell-badges"><span class="badge">' + escHtml(slide.format) + '</span>' + interactionBadge + '</span>' +
             '</button>';
           }).join('');
           return '<div class="grid-col"><div class="grid-col-head"><span>Col ' + (h + 1) + '</span><span>' + items.length + ' row' + (items.length === 1 ? '' : 's') + '</span></div>' + cells + '</div>';
@@ -533,7 +587,15 @@ export function renderDeckEditorPageShell(
         slideContentEl.value = cur.content || '';
         slideBgColorEl.value = cur.backgroundColor || '';
         slideBgImageEl.value = cur.backgroundImage || '';
-        slideQaEl.checked = Boolean(cur.isQaSlide);
+        const interaction = cur.interaction;
+        interactionEl.value = interaction?.binary ? 'binary' : interaction?.multiple ? 'multiple' : interaction?.kind || (cur.isQaSlide ? 'qa' : '');
+        interactionPrompt.value = interaction?.question || interaction?.prompt || '';
+        interactionOptions.value = (interaction?.options || []).join('\\n');
+        ratingMin.value = interaction?.ratingScale?.min ?? 1;
+        ratingMax.value = interaction?.ratingScale?.max ?? 5;
+        ratingMinLabel.value = interaction?.ratingScale?.minLabel || '';
+        ratingMaxLabel.value = interaction?.ratingScale?.maxLabel || '';
+        updateInteractionFields();
         slideNotesEl.value = cur.notes || '';
         imgListEl.innerHTML = uploadedImages.map((img) => '<option value="' + escHtml(img.relativePath) + '">').join('');
       }
@@ -564,7 +626,51 @@ export function renderDeckEditorPageShell(
       slideContentEl.addEventListener('input', () => syncFieldToSlide((s) => { s.content = slideContentEl.value; }));
       slideBgColorEl.addEventListener('input', () => syncFieldToSlide((s) => { s.backgroundColor = slideBgColorEl.value; }));
       slideBgImageEl.addEventListener('input', () => syncFieldToSlide((s) => { s.backgroundImage = slideBgImageEl.value; }));
-      slideQaEl.addEventListener('change', () => syncFieldToSlide((s) => { s.isQaSlide = slideQaEl.checked; }));
+      function updateInteractionFields() {
+        const kind = interactionEl.value;
+        const options = ['poll', 'multiple', 'binary'].includes(kind);
+        document.getElementById('interaction-prompt-field').hidden = !options && kind !== 'rating' && kind !== 'word-cloud';
+        document.getElementById('interaction-options-field').hidden = !options;
+        document.getElementById('interaction-options-help').textContent =
+          kind === 'binary' ? 'Enter two options, one per line.' : 'Enter 2–10 options, one per line.';
+        document.getElementById('interaction-rating-field').hidden = kind !== 'rating';
+      }
+
+      function saveInteractionToSlide() {
+        const kind = interactionEl.value;
+        syncFieldToSlide((slide) => {
+          slide.isQaSlide = kind === 'qa';
+          if (['poll', 'multiple', 'binary'].includes(kind)) {
+            slide.interaction = {
+              kind: 'poll',
+              question: interactionPrompt.value.trim(),
+              options: interactionOptions.value.split('\\n').map((option) => option.trim()).filter(Boolean),
+              multiple: kind === 'multiple',
+              binary: kind === 'binary'
+            };
+          } else if (kind === 'rating') {
+            slide.interaction = {
+              kind, question: interactionPrompt.value.trim(),
+              ratingScale: { min: ratingMin.valueAsNumber, max: ratingMax.valueAsNumber,
+                minLabel: ratingMinLabel.value, maxLabel: ratingMaxLabel.value }
+            };
+          } else if (kind === 'word-cloud') {
+            slide.interaction = { kind, prompt: interactionPrompt.value.trim() };
+          } else {
+            delete slide.interaction;
+          }
+        }, false);
+      }
+
+      interactionEl.addEventListener('change', () => {
+        if (interactionEl.value === 'binary' && !interactionOptions.value.trim()) interactionOptions.value = 'Yes\\nNo';
+        updateInteractionFields();
+        saveInteractionToSlide();
+        schedulePreviewRefresh();
+      });
+      for (const field of [interactionPrompt, interactionOptions, ratingMin, ratingMax, ratingMinLabel, ratingMaxLabel]) {
+        field.addEventListener('input', saveInteractionToSlide);
+      }
       slideNotesEl.addEventListener('input', () => syncFieldToSlide((s) => { s.notes = slideNotesEl.value; }));
 
       slideContentEl.addEventListener('keydown', (e) => {

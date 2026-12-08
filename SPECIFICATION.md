@@ -30,7 +30,7 @@ Build an interactive conference-presentation platform for approximately 300–50
 | Presentation | Reveal.js + TypeScript plugin | Navigation, slide metadata, embedded Q&A slide, polls, presenter interaction |
 | Audience app | React + Vite + TypeScript | Follow/Solo modes, questions, voting, reactions, download controls |
 | Administration app | React + Vite + TypeScript | Presentation CRUD/duplication, branding, sessions, asset generation/upload |
-| Presenter view | Reveal.js-integrated UI | Current slide, arrow controls, reactions, question/participant counts |
+| Projector view | Reveal.js-integrated UI | Synchronized slides, presenter keyboard navigation, Q&A and join QR |
 | API | Cloudflare Workers | HTTP routing, authorization, asset access, admin operations |
 | Live session | Durable Object per session | WebSocket coordination, authoritative slide state, session-scoped interactions |
 | Live persistence | Durable Object embedded SQLite | Questions, votes, reactions, polls, participant/session state |
@@ -182,7 +182,7 @@ Reveal.initialize({
 
 ### SPEC-008 — Embedded Q&A slide
 
-- A dedicated Reveal.js slide declares `data-component="audience-qa"`.
+- Select Q&A in 2D Studio or declare it on a dedicated Reveal.js slide with `data-component="audience-qa"`.
 - Its **list view** displays ranked questions, votes, slide titles, and statuses.
 - Clicking a question transitions to an internal **detail view**: question on top, generated static image of the referenced slide below, and Back-to-list control.
 - The detail view **does not navigate Reveal.js back to the referenced slide**. Reveal.js stays on the Q&A slide.
@@ -199,8 +199,9 @@ Reveal.initialize({
 
 ### SPEC-010 — Contextual polls
 
-- Support single-choice, multiple-choice, and binary polls associated with slides.
-- Presenter opens/closes polls and can reveal live results on the projected deck.
+- Support single-choice, multiple-choice, binary, and rating-scale polls associated with slides.
+- Configure polls on slides before the session. Voting starts on arrival and closes on departure. Revisiting reopens voting and retains previous responses.
+- Presenters can reveal results from the synchronized deck.
 - Persist responses and enforce participant voting rules server-side.
 
 ### SPEC-011 — Adaptive navigation
@@ -210,14 +211,14 @@ Reveal.initialize({
 - Visiting a destination reveals that slide; skipped slides stay unrevealed.
 - Support horizontal and vertical Reveal.js destinations.
 
-### SPEC-012 — Presenter view
+### SPEC-012 — Projector controls
 
-- Present a current-slide viewport with clickable Up/Down/Left/Right controls, matching Reveal.js navigation.
-- Standard keyboard arrow keys navigate the deck.
-- Display real-time reaction counts, question count, and connected participant count.
-- Keep administration/asset-generation buttons **outside** the live presenter view.
-- Never expose presenter-only controls on the public projection.
-- Speaker notes integration deferred.
+- Start Live Session opens the authenticated projector view directly. Legacy presenter links redirect there.
+- Standard Reveal.js keyboard shortcuts navigate the deck and synchronize the audience.
+- Q&A starts closed. Presenters can select a question to show on stage, mark it answered, or dismiss it.
+- Press Q to toggle Q&A and J to toggle the right-side join QR panel. Escape closes an open panel.
+- The authenticated projector supports ending a session. Polls and word clouds follow the slide-authored workflow.
+- Public projector links remain read-only.
 
 ### SPEC-013 — Browser-side PNG generation
 
@@ -290,7 +291,7 @@ Reveal.initialize({
 
 - Admin defines a word-cloud prompt on a slide.
 - Attendees submit short text responses; normalize/aggregate equivalent terms.
-- Presenter can open, close, reset, and display a live word cloud.
+- The cloud opens on arrival, shows responses on the slide, and closes on departure. Revisiting reopens it and retains previous responses. Presenters can reset it from the console.
 - Limit submission frequency; basic moderation.
 
 ### SPEC-022 — Session completion and download unlock

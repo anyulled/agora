@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import type {
   AudienceQuestion,
   AudienceSafeSessionView,
+  DeckDocument,
   NavigationRule,
   NavigationSuggestion,
   ParticipantIdentity,
@@ -3544,6 +3545,206 @@ describe('Worker HTTP API Integration Tests', () => {
     ).text();
     expect(presHtml).toContain('id="toggle-qa"');
     expect(presHtml).not.toContain('pres-wc-form');
+  });
+
+  it('opens deck-authored interactions on slide arrival and retains responses across revisits and restarts', async () => {
+    const env = createLocalCloudflareEnv({ adminToken: adminSecret });
+    const origin = 'http://localhost';
+    const api = `${origin}/api/v1`;
+    const send = (
+      route: string,
+      method = 'GET',
+      body?: unknown,
+      headers: Record<string, string> = adminHeaders,
+    ) =>
+      app.fetch(
+        new Request(api + route, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+        env,
+      );
+
+    const deck = await (
+      await send('/presentations', 'POST', { title: 'Slide interactions' })
+    ).json();
+    const deckPath = `/presentations/${deck.id}`;
+    const poll = {
+      kind: 'poll',
+      question: 'Choose "A" & B?',
+      options: ['A', 'B'],
+      multiple: true,
+    } as const;
+    const cloud = { kind: 'word-cloud', prompt: 'One word for today?' } as const;
+    const rating = {
+      kind: 'rating',
+      question: 'Rate the talk',
+      ratingScale: { min: 0, max: 3, maxLabel: 'Great' },
+    };
+    const binary = {
+      kind: 'poll',
+      question: 'More examples?',
+      options: ['Yes', 'No'],
+      binary: true,
+      multiple: false,
+    };
+    const slides = [
+      { id: 'vote', interaction: poll },
+      { id: 'terms', interaction: cloud },
+      { id: 'questions', isQaSlide: true },
+      { id: 'rating', interaction: rating },
+      { id: 'binary', interaction: binary },
+    ].map((slide, horizontalIndex) => ({
+      ...slide,
+      title: slide.id,
+      horizontalIndex,
+      verticalIndex: 0,
+      content: 'Slide body',
+      format: 'markdown',
+    }));
+    expect(
+      (
+        await send(`${deckPath}/editor`, 'PUT', {
+          slides: [{ ...slides[0], interaction: { ...poll, options: ['A', 'a'] } }],
+        })
+      ).status,
+    ).toBe(400);
+    expect((await send(`${deckPath}/editor`, 'PUT', { slides })).status).toBe(200);
+
+    app = createAgoraWorkerApp({ adminToken: adminSecret });
+    const editor = (await (await send(`${deckPath}/editor`)).json()) as { document: DeckDocument };
+    expect(
+      editor.document.slides.map(({ interaction, isQaSlide }) => interaction ?? isQaSlide),
+    ).toEqual([poll, cloud, true, rating, binary]);
+
+    const session = await (
+      await send(`${deckPath}/sessions`, 'POST', { status: 'scheduled' })
+    ).json();
+    const sessionPath = `/sessions/${session.id}`;
+    const presenter = { ...adminHeaders, Authorization: `Bearer ${session.presenterToken}` };
+    const read = async (): Promise<AudienceSafeSessionView> =>
+      (await send(sessionPath, 'GET', undefined, {})).json();
+    expect((await read()).activePolls).toEqual([]);
+
+    const start = () => send(`${sessionPath}/start`, 'POST', {}, presenter);
+    expect((await start()).status).toBe(200);
+    const openedPoll = (await read()).activePolls[0]!;
+    expect(openedPoll).toMatchObject({
+      question: poll.question,
+      status: 'open',
+      type: 'multiple-choice',
+    });
+    expect((await read()).activeWordClouds).toEqual([]);
+    const participant = await (await send(`${sessionPath}/join`, 'POST', {})).json();
+    const attendee = {
+      'Content-Type': 'application/json',
+      'x-participant-token': participant.token,
+    };
+    const vote = () =>
+      send(
+        `${sessionPath}/polls/${openedPoll.pollId}/vote`,
+        'POST',
+        {
+          selectedOptionIds: ['1', '2'],
+        },
+        attendee,
+      );
+    expect((await vote()).status).toBe(200);
+
+    const coordinator = app.getCoordinator(session.id);
+    const navigate = (slideId: string, horizontalIndex: number) =>
+      coordinator.handleMessage(
+        { readyState: 1 } as WebSocket,
+        JSON.stringify({
+          type: 'slide.changed',
+          payload: { slideId, horizontalIndex, verticalIndex: 0 },
+        }),
+        session.presenterToken,
+        env,
+      );
+    expect(navigate('terms', 1)).toBe(true);
+    let view = await read();
+    expect(view.activePolls[0]).toMatchObject({
+      pollId: openedPoll.pollId,
+      status: 'closed',
+      totalResponses: 0,
+    });
+    const activeCloud = view.activeWordClouds[0]!;
+    expect(activeCloud).toMatchObject({ prompt: cloud.prompt, status: 'open' });
+    expect(
+      (
+        await send(
+          `${sessionPath}/wordclouds/${activeCloud.promptId}/submit`,
+          'POST',
+          { term: 'Curious' },
+          attendee,
+        )
+      ).status,
+    ).toBe(200);
+
+    expect(
+      (
+        await send(
+          `${sessionPath}/slide`,
+          'POST',
+          { slideId: 'questions', horizontalIndex: 2 },
+          presenter,
+        )
+      ).status,
+    ).toBe(200);
+    view = await read();
+    expect(view.activeWordClouds[0]).toMatchObject({
+      status: 'closed',
+      terms: [{ term: 'curious', count: 1 }],
+    });
+    expect(view.slides.find((slide) => slide.id === view.session.currentSlideId)?.isQaSlide).toBe(
+      true,
+    );
+    expect(view.slides.every((slide) => !slide.interaction)).toBe(true);
+    expect(
+      (
+        await send(
+          `${sessionPath}/questions`,
+          'POST',
+          { slideId: 'questions', content: 'How does it work?' },
+          attendee,
+        )
+      ).status,
+    ).toBe(201);
+
+    expect(navigate('vote', 0)).toBe(true);
+    app = createAgoraWorkerApp({ adminToken: adminSecret });
+    view = await read();
+    expect(view.session.currentSlideId).toBe('vote');
+    expect(view.activePolls).toHaveLength(1);
+    expect(view.activePolls[0]).toMatchObject({ pollId: openedPoll.pollId, status: 'open' });
+    expect((await vote()).status).toBe(409);
+    expect((await send(`${sessionPath}/complete`, 'POST', {}, presenter)).status).toBe(200);
+    expect((await read()).activePolls[0]?.status).toBe('closed');
+
+    const fresh = await (await send(`${deckPath}/sessions`, 'POST', {})).json();
+    const freshView: AudienceSafeSessionView = await (
+      await send(`/sessions/${fresh.id}`, 'GET', undefined, {})
+    ).json();
+    expect(freshView.activePolls[0]).toMatchObject({ status: 'open', totalResponses: 0 });
+    expect(freshView.activePolls[0]?.pollId).not.toBe(openedPoll.pollId);
+    const freshPresenter = { ...adminHeaders, Authorization: `Bearer ${fresh.presenterToken}` };
+    const freshPath = `/sessions/${fresh.id}`;
+    for (const [slideId, type, optionCount] of [
+      ['rating', 'rating', 4],
+      ['binary', 'binary', 2],
+    ] as const) {
+      expect((await send(`${freshPath}/slide`, 'POST', { slideId }, freshPresenter)).status).toBe(
+        200,
+      );
+      const current: AudienceSafeSessionView = await (
+        await send(freshPath, 'GET', undefined, {})
+      ).json();
+      const active = current.activePolls.find((p) => p.slideId === slideId);
+      expect(active).toMatchObject({ type, status: 'open' });
+      expect(active?.options).toHaveLength(optionCount);
+    }
   });
 
   it('supports built-in 2D (4-direction) Reveal.js studio editor, image uploads, and revision carry-forward', async () => {
