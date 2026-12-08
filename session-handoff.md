@@ -2,6 +2,8 @@
 
 ## Verified Now
 
+- Production branding is live on agora-room.dev. Open the homepage in a new Chrome tab to verify the logo in the header and the favicon beside the tab title.
+
 - Run `pnpm dev`, then open `http://127.0.0.1:8787/` to see the Agora SVG logo. Confirm `/favicon.svg` returns the icon and the Admin HTML links to it. Verified at desktop, phone, and 16 px favicon sizes.
 
 - In the production Bizum projector, refresh and press Down from Non-functional Requirements to reach its dedicated poll. Verified the rehearsal results inline: Reliability 4, Latency 3, Security 2, Scalability 1. New sessions start with fresh poll data.

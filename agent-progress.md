@@ -931,3 +931,4 @@
 ### Agora logo and favicon — 2026-12-08T21:49:32+00:00
 - Created the Agora logo and favicon from a shared mark inspired by a speaker and rows of attendees. Added both assets to the Worker and local development server.
 - Verified local asset responses and the Admin favicon declaration. Inspected the rendered landing logo at 1440×900 and 375×812 and the favicon at 16×16. Canonical verification passed 240 tests and E2E passed.
+- Deployed Worker 2a5f2609-04b9-4568-a749-2bd6eb3c3efb. Both production SVGs matched the repository assets byte for byte. Verified the visible logo on the production homepage and the favicon beside the Agora tab title in Chrome.
