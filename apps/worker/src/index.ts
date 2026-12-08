@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import {
   ALLOWED_REACTIONS,
   type AssetManifest,
@@ -902,10 +903,16 @@ function renderPresenterPageShell(sessionId: string): string {
       .question-featured h3 {
         margin-bottom: 0.5rem;
       }
-      .slide-static-img,
-      .presenter-qr-code {
+      .slide-static-img {
         max-width: 100%;
         border-radius: 12px;
+      }
+      .presenter-qr-code {
+        width: 140px;
+        height: 140px;
+        max-width: 100%;
+        background: #ffffff;
+        border-radius: 10px;
       }
       .session-management {
         display: grid;
@@ -1269,7 +1276,7 @@ function renderPresenterPageShell(sessionId: string): string {
         const t = pollTypeEl.value;
         pollOptsEl.style.display = t === 'rating' ? 'none' : 'block';
         ratingLabelsEl.style.display = t === 'rating' ? 'grid' : 'none';
-        if (t === 'binary') pollOptsEl.value = 'Yes\nNo';
+        if (t === 'binary') pollOptsEl.value = 'Yes\\nNo';
       });
 
       document.getElementById('pres-poll-form').addEventListener('submit', (event) => {
@@ -1287,7 +1294,7 @@ function renderPresenterPageShell(sessionId: string): string {
             maxLabel: document.getElementById('pres-rating-max-label').value.trim() || undefined,
           };
         } else {
-          const labels = pollOptsEl.value.split('\n').map((s) => s.trim()).filter(Boolean);
+          const labels = pollOptsEl.value.split('\\n').map((s) => s.trim()).filter(Boolean);
           body.options = labels.map((label, idx) => ({ id: 'opt-' + (idx + 1), label }));
         }
         void postJson('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/polls', body)
@@ -2159,6 +2166,22 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     }
 
     const status = (row.status as PresentationSession['status']) || 'live';
+    const rawAudienceUrl = row.audience_url ? String(row.audience_url) : undefined;
+    const audienceUrl = rawAudienceUrl
+      ? rawAudienceUrl.replace(/\/sessions\/([^/?#]+)$/, '/audience/$1')
+      : undefined;
+    let qrCodeDataUrl = row.qr_code_data_url ? String(row.qr_code_data_url) : undefined;
+    if (
+      audienceUrl &&
+      (!qrCodeDataUrl || qrCodeDataUrl.includes('Agora%20QR') || qrCodeDataUrl.includes('Agora QR'))
+    ) {
+      qrCodeDataUrl = await QRCode.toString(audienceUrl, {
+        type: 'svg',
+        margin: 2,
+        width: 180,
+        color: { dark: '#0f172a', light: '#ffffff' },
+      }).then((svg) => `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`);
+    }
     const session: PresentationSession = {
       id: String(row.session_id),
       presentationId: String(row.presentation_id),
@@ -2167,8 +2190,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       currentSlideId: row.current_slide_id ? String(row.current_slide_id) : null,
       revealedSlideIds: JSON.parse(String(row.revealed_slide_ids_json || '[]')) as string[],
       pdfDownloadUnlocked: Boolean(row.pdf_download_unlocked),
-      audienceUrl: row.audience_url ? String(row.audience_url) : undefined,
-      qrCodeDataUrl: row.qr_code_data_url ? String(row.qr_code_data_url) : undefined,
+      audienceUrl,
+      qrCodeDataUrl,
       connectedParticipants: pRows.length,
       startedAt: status === 'scheduled' ? undefined : String(row.started_at),
       completedAt: row.completed_at ? String(row.completed_at) : undefined,
@@ -3673,10 +3696,14 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       const slides = store.slides.get(presentationId) || [];
       const firstSlideId = initialStatus === 'live' ? slides[0]?.id || null : null;
 
-      const audienceUrl = `${url.origin}/sessions/${sessionId}`;
-      const qrCodeDataUrl = `data:image/svg+xml;utf8,${encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y="50" font-size="6">Agora QR: ${audienceUrl}</text></svg>`,
-      )}`;
+      const audienceUrl = `${url.origin}/audience/${sessionId}`;
+      const qrSvg = await QRCode.toString(audienceUrl, {
+        type: 'svg',
+        margin: 2,
+        width: 180,
+        color: { dark: '#0f172a', light: '#ffffff' },
+      });
+      const qrCodeDataUrl = `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`;
 
       const session: PresentationSession = {
         id: sessionId,
