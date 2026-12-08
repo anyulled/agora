@@ -615,8 +615,9 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(adminHtml).toContain('Agora Admin Console');
     expect(adminHtml).toContain('Admin Authentication');
     expect(adminHtml).toContain('id="admin-token"');
-    expect(adminHtml).toContain('Create Presentation');
-    expect(adminHtml).toContain('id="pres-title"');
+    expect(adminHtml).toContain('Upload Reveal.js Deck');
+    expect(adminHtml).toContain('Import / Sync from GitHub');
+    expect(adminHtml).not.toContain('id="create-pres-form"');
     expect(adminHtml).toContain('id="presentations-list"');
 
     // 3. GET /audience/:sessionId - Mobile audience companion

@@ -293,7 +293,7 @@ Run the canonical initialization script to set up dependencies, git hooks, and v
 ./init.sh
 pnpm dev
 ```
-Open http://127.0.0.1:5173 to create a presentation and start a live session. The
+Open http://127.0.0.1:8787/admin (or http://127.0.0.1:8787/ for the attendee join page) to upload or sync a deck, edit slides in the 2D Studio, and start a live session. The
 presenter can create polls for the active slide, open voting, close voting, and reveal
 results. Open the audience and projector links in separate tabs to see the live flow.
 The local API uses persistent SQLite D1 and Durable Object emulation under `.agora-local/`.

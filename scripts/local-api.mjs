@@ -4,9 +4,9 @@ import { createServer as createViteServer } from 'vite';
 import { WebSocketServer } from 'ws';
 
 const port = Number(process.env.AGORA_API_PORT || 8787);
-const webPort = Number(process.env.AGORA_WEB_PORT || 5173);
 const apiOrigin = `http://127.0.0.1:${port}`;
-const webOrigin = `http://127.0.0.1:${webPort}`;
+const localhostOrigin = `http://localhost:${port}`;
+const allowedOrigins = new Set([apiOrigin, localhostOrigin]);
 const maxBodyBytes = 25_000_000;
 
 function resolveLocalRequestUrl(requestTarget) {
@@ -39,7 +39,10 @@ const env = createLocalCloudflareEnv({
   persistDir: path.resolve('.agora-local'),
   adminToken: process.env.AGORA_ADMIN_TOKEN || 'agora-admin-secret-token',
 });
-const app = createAgoraWorkerApp({ adminToken: env.ADMIN_TOKEN, allowedOrigins: [webOrigin] });
+const app = createAgoraWorkerApp({
+  adminToken: env.ADMIN_TOKEN,
+  allowedOrigins: Array.from(allowedOrigins),
+});
 const sockets = new WebSocketServer({ noServer: true });
 
 const server = createServer(async (incoming, outgoing) => {
@@ -89,7 +92,8 @@ server.on('upgrade', async (incoming, socket, head) => {
     rejectUpgrade(socket, 400);
     return;
   }
-  if (incoming.headers.origin !== webOrigin) {
+  const origin = incoming.headers.origin;
+  if (!origin || !allowedOrigins.has(origin)) {
     rejectUpgrade(socket);
     return;
   }
@@ -116,9 +120,7 @@ server.on('upgrade', async (incoming, socket, head) => {
       return;
     }
     sockets.handleUpgrade(incoming, socket, head, (client) => {
-      app
-        .getCoordinator(sessionId)
-        .handleConnection(client, webOrigin, url.searchParams.get('token'));
+      app.getCoordinator(sessionId).handleConnection(client, origin, url.searchParams.get('token'));
     });
   } catch {
     rejectUpgrade(socket, 400);
@@ -126,7 +128,8 @@ server.on('upgrade', async (incoming, socket, head) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`Agora emulated API: http://127.0.0.1:${port}`);
+  console.log(`Agora local server: ${apiOrigin}`);
+  console.log(`Agora Admin & 2D Studio: ${apiOrigin}/admin`);
 });
 
 async function stop() {

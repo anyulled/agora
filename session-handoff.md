@@ -1,25 +1,27 @@
 # Agora Session Handoff
 
 ## Verified Now
+- **Single-Server Local Setup & Admin Cleanup (`http://127.0.0.1:8787/`)**:
+  - Removed the manual presentation creation form from `/admin` (`apps/worker/src/web-shells.ts`) and updated `tests/integration/worker-api.test.ts`.
+  - Removed the legacy Vite dev sandbox (`local/` and `scripts/dev-local.mjs`) and consolidated `pnpm dev` onto `scripts/local-api.mjs` (`http://127.0.0.1:8787` and `http://localhost:8787` allowed for WebSocket upgrades).
 - **PR #54 CodeQL & SonarCloud Remediation (`feat/production-web-shell`)**:
-  - Eliminated all polynomial ReDoS, double-unescaping, incomplete HTML comment/tag sanitization, and incomplete URL substring sanitization patterns flagged by CodeQL across `apps/worker/src/zip-parser.ts`, `packages/domain/src/slide-parser.ts`, `packages/domain/src/deck-editor.ts`, and `tests/integration/worker-api.test.ts`.
-  - Resolved SonarCloud reliability bugs/smells: awaited stream `writer.write`/`writer.close` via `Promise.all` (`decompressStreamBuffer`), replaced global regexes with `replaceAll` + `String.raw` (`web-shells.ts`), used `String.fromCodePoint` / `codePointAt(0) ?? 0`, and replaced regex trim/markdown heading/note/aside splits with linear scans.
-  - Added edge-case tests in `packages/domain/src/__tests__/domain.test.ts` and `tests/integration/worker-api.test.ts` (`15/15` test files, `235/235` tests).
+  - Eliminated polynomial ReDoS, double-unescaping, incomplete HTML comment/tag/aside sanitization, and incomplete URL substring sanitization across `zip-parser.ts`, `slide-parser.ts`, `deck-editor.ts`, `web-shells.ts`, `index.ts`, and `worker-api.test.ts`.
 - **Built-In 2D (4-Direction) Reveal.js Studio (`GET /admin/editor/:presentationId`)**:
   - Single-app, Cloudflare Worker–hosted 3-pane studio backed by D1 and R2 (`packages/domain/src/deck-editor.ts`, `apps/worker/src/editor-shell.ts`, `/admin` studio entry points).
 - **Rating Scale Polls (`PollType: 'rating'`), Word Clouds (`SPEC-021`) & Q&A Polish**:
   - Pure domain/application/plugin/Worker/DO SQLite support verified alongside OpenAPI 3.1.0 (`36` paths, `24` schemas).
 
 ## Changed
-- `apps/worker/src/zip-parser.ts`, `packages/domain/src/slide-parser.ts`, `packages/domain/src/deck-editor.ts`, `apps/worker/src/web-shells.ts`, `apps/worker/src/index.ts`: Security and reliability remediations for CodeQL and SonarCloud.
-- `packages/domain/src/__tests__/domain.test.ts`, `tests/integration/worker-api.test.ts`: Added strict `isGitHubUrl` helper, `parseGitHubUrl` hostname checks, double-unescaping, nested/unclosed comment stripping, and multi-blank `Note:` split tests.
-- `agent-progress.md`, `session-handoff.md`: Recorded Session 042 remediation details.
+- Deleted `local/` (`index.html`, `main.js`, `polls.js`, `vite.config.js`) and `scripts/dev-local.mjs`.
+- `apps/worker/src/web-shells.ts`, `tests/integration/worker-api.test.ts`: Removed manual presentation form on `/admin` and updated integration assertions.
+- `package.json`, `scripts/local-api.mjs`, `README.md`: Consolidated `pnpm dev` onto single server `:8787` with `127.0.0.1:8787` / `localhost:8787` WebSocket origin allowlist.
+- `agent-progress.md`, `session-handoff.md`: Recorded Session 043 cleanup.
 
 ## Broken or Unverified
 - None.
 
 ## Next Best Step
-- Run `pnpm dev` and open `http://127.0.0.1:8787/admin` (single app) to create or edit a 2D (4-direction) presentation directly in the built-in Studio and start a live session.
+- Open `http://127.0.0.1:8787/admin` to upload/sync a Reveal.js deck, edit it in the 2D Studio, and launch a live session (`http://127.0.0.1:8787/`).
 
 ## Reproducer and Verification
 ```bash
