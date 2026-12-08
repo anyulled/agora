@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { LIVE_SESSION_SCHEMA } from '../../apps/worker/src/session-schema.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,7 +62,7 @@ d1Db
 // 2. Emulate Durable Object Embedded SQLite Live Session Database
 const doDb = new DatabaseSync(':memory:');
 doDb.exec('PRAGMA foreign_keys = ON;');
-doDb.exec(schemaSql);
+doDb.exec(LIVE_SESSION_SCHEMA);
 
 doDb
   .prepare(

@@ -65,6 +65,7 @@ import type {
 import { normalizeTeamDomain, verifyCloudflareAccessJwt } from './cloudflare-access';
 import { renderDeckEditorPageShell } from './editor-shell';
 import { AGORA_OPENAPI_SPEC, renderOpenApiDocsHtml } from './openapi';
+import { LIVE_SESSION_SCHEMA } from './session-schema';
 import {
   injectAgoraRevealPlugin,
   renderAdminPageShell,
@@ -99,7 +100,24 @@ export interface WorkerEnv {
   CF_ACCESS_AUD?: string;
   DB?: LocalD1Database | Record<string, unknown>;
   ASSETS_BUCKET?: LocalR2Bucket | Record<string, unknown>;
-  SESSION_COORDINATOR?: LocalDurableObjectNamespace | Record<string, unknown>;
+  SESSION_COORDINATOR?: LocalDurableObjectNamespace | SessionNamespace;
+}
+
+interface SessionNamespace {
+  getByName(sessionId: string): { fetch(request: Request): Promise<Response> };
+}
+
+type SessionState = Pick<LocalDurableObjectState, 'storage'> &
+  Partial<Pick<LocalDurableObjectState, 'acceptWebSocket'>>;
+
+interface LiveSessionScope {
+  id: string;
+  state: SessionState;
+}
+
+interface LiveSessionContext {
+  id: { name?: string };
+  storage: SessionState['storage'];
 }
 
 function generateSecureId(prefix: string): string {
@@ -186,7 +204,12 @@ export class SessionCoordinatorDO {
   private reactionBatchIntervalMs = 500;
   private reactionRateLimiter = new RateLimiter();
 
-  constructor(sessionId: string, store: InMemoryAgoraStore, allowedOrigins: string[] = ['*']) {
+  constructor(
+    sessionId: string,
+    store: InMemoryAgoraStore,
+    allowedOrigins: string[] = ['*'],
+    private readonly onSlideChanged?: (session: PresentationSession, env?: WorkerEnv) => void,
+  ) {
     this.sessionId = sessionId;
     this.store = store;
     this.allowedOrigins = allowedOrigins;
@@ -202,6 +225,7 @@ export class SessionCoordinatorDO {
     ws: WebSocket,
     origin: string | null,
     authToken: string | null = null,
+    env?: WorkerEnv,
   ): boolean {
     if (!this.validateOrigin(origin)) {
       ws.close(1008, 'Origin not allowed');
@@ -213,7 +237,7 @@ export class SessionCoordinatorDO {
 
     ws.addEventListener?.('message', (event: MessageEvent) => {
       if (typeof event.data === 'string') {
-        this.handleMessage(ws, event.data);
+        this.handleMessage(ws, event.data, undefined, env);
       }
     });
 
@@ -239,7 +263,12 @@ export class SessionCoordinatorDO {
     return true;
   }
 
-  public handleMessage(ws: WebSocket, rawMessage: string, overrideToken?: string | null): boolean {
+  public handleMessage(
+    ws: WebSocket,
+    rawMessage: string,
+    overrideToken?: string | null,
+    env?: WorkerEnv,
+  ): boolean {
     let parsed: {
       id?: string;
       type?: string;
@@ -299,6 +328,7 @@ export class SessionCoordinatorDO {
       const timestamp =
         typeof payload.timestamp === 'string' ? payload.timestamp : new Date().toISOString();
 
+      const changed = session.currentSlideId !== slideId;
       session.currentSlideId = slideId;
       // SPEC-003: Backward slide navigation maintains previously revealed slide status
       if (!session.revealedSlideIds.includes(slideId)) {
@@ -326,6 +356,7 @@ export class SessionCoordinatorDO {
           revealedSlideIds: session.revealedSlideIds,
         },
       });
+      if (changed) this.onSlideChanged?.(session, env);
       return true;
     }
 
@@ -530,8 +561,6 @@ export class SessionCoordinatorDO {
     return this.sockets.size;
   }
 }
-
-export const SessionDurableObject = SessionCoordinatorDO;
 
 function jsonResponse(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -1478,7 +1507,7 @@ function renderProjectorPageShell(sessionId: string): string {
 </html>`;
 }
 
-export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
+export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: LiveSessionScope) {
   const adminSecret = options?.adminToken ?? 'agora-admin-secret-token';
   const allowedOrigins = options?.allowedOrigins ?? ['*'];
   const maxQuestions = options?.maxQuestionsPerWindow ?? 5;
@@ -1492,7 +1521,9 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
   function getCoordinator(sessionId: string): SessionCoordinatorDO {
     let coord = coordinators.get(sessionId);
     if (!coord) {
-      coord = new SessionCoordinatorDO(sessionId, store, allowedOrigins);
+      coord = new SessionCoordinatorDO(sessionId, store, allowedOrigins, (session, env) => {
+        persistSessionToDO(env, session);
+      });
       coordinators.set(sessionId, coord);
     }
     return coord;
@@ -1771,7 +1802,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     return r2 && typeof r2.put === 'function' ? r2 : null;
   }
 
-  function asDO(env: WorkerEnv | undefined, sessionId: string): LocalDurableObjectState | null {
+  function asDO(env: WorkerEnv | undefined, sessionId: string): SessionState | null {
+    if (live) return sessionId === live.id ? live.state : null;
     const ns = env?.SESSION_COORDINATOR as LocalDurableObjectNamespace | undefined;
     if (!ns || typeof ns.getState !== 'function' || typeof ns.idFromName !== 'function') {
       return null;
@@ -1779,11 +1811,11 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     return ns.getState(ns.idFromName(sessionId));
   }
 
-  async function persistSessionToDO(
+  function persistSessionToDO(
     env: WorkerEnv | undefined,
     session: PresentationSession,
     presenterToken?: string,
-  ): Promise<void> {
+  ): Promise<void> | undefined {
     const doState = asDO(env, session.id);
     if (!doState) return;
 
@@ -1805,7 +1837,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     );
 
     if (presenterToken) {
-      await doState.storage.put('presenterToken', presenterToken);
+      return doState.storage.put('presenterToken', presenterToken);
     }
   }
 
@@ -1910,7 +1942,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     );
   }
 
-  function ensurePollSchema(doState: LocalDurableObjectState): void {
+  function ensurePollSchema(doState: SessionState): void {
     doState.storage.sql.exec(
       `CREATE TABLE IF NOT EXISTS polls (
         id TEXT PRIMARY KEY,
@@ -1949,7 +1981,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     );
   }
 
-  function ensureWordCloudSchema(doState: LocalDurableObjectState): void {
+  function ensureWordCloudSchema(doState: SessionState): void {
     doState.storage.sql.exec(
       `CREATE TABLE IF NOT EXISTS wordcloud_prompts (
         id TEXT PRIMARY KEY,
@@ -3892,7 +3924,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       };
       const initialStatus = body.status === 'scheduled' ? 'scheduled' : 'live';
 
-      const sessionId = generateSecureId('session');
+      const sessionId = live?.id ?? generateSecureId('session');
       const presenterToken = generateSecureId('tok-pres');
       const slides = store.slides.get(presentationId) || [];
       const firstSlideId = initialStatus === 'live' ? slides[0]?.id || null : null;
@@ -5018,7 +5050,9 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     const wsMatch = path.match(/^\/api\/v1\/sessions\/([^/]+)\/ws$/);
     if (wsMatch && request.headers.get('Upgrade') === 'websocket') {
       const sessionId = wsMatch[1]!;
-      await hydrateSessionFromDO(env, sessionId);
+      if (!(await hydrateSessionFromDO(env, sessionId))) {
+        return errorResponse('Session not found', 404);
+      }
       const origin = request.headers.get('Origin');
       const coordinator = getCoordinator(sessionId);
 
@@ -5040,8 +5074,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       if (pair) {
         const [client, server] = new pair();
         (server as unknown as { accept: () => void }).accept?.();
-        asDO(env, sessionId)?.acceptWebSocket(server, ['session']);
-        coordinator.handleConnection(server, origin, wsToken);
+        asDO(env, sessionId)?.acceptWebSocket?.(server, ['session']);
+        coordinator.handleConnection(server, origin, wsToken, env);
         return new Response(null, { status: 101, webSocket: client } as ResponseInit);
       }
 
@@ -5053,25 +5087,71 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
   return {
     fetch: (request: Request, env?: WorkerEnv) => handleRequest(request, env),
+    authorizeAdmin,
+    hydrateSessionFromDO,
     store,
     getCoordinator,
   };
+}
+
+export class SessionDurableObject {
+  private readonly app: ReturnType<typeof createAgoraWorkerApp>;
+  private readonly ready: Promise<PresentationSession | null>;
+
+  constructor(
+    ctx: LiveSessionContext,
+    private readonly env: WorkerEnv,
+  ) {
+    const id = ctx.id.name;
+    if (!id) throw new Error('Expected a named live session object');
+    ctx.storage.sql.exec(LIVE_SESSION_SCHEMA);
+    this.app = createAgoraWorkerApp(
+      { adminToken: env.ADMIN_TOKEN },
+      {
+        id,
+        state: { storage: ctx.storage },
+      },
+    );
+    this.ready = this.app.hydrateSessionFromDO(env, id);
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    await this.ready;
+    return this.app.fetch(request, this.env);
+  }
 }
 
 const defaultApp = createAgoraWorkerApp();
 const configuredApps = new Map<string, ReturnType<typeof createAgoraWorkerApp>>();
 
 export default {
-  fetch(request: Request, env: WorkerEnv, _ctx?: unknown): Promise<Response> {
+  async fetch(request: Request, env: WorkerEnv, _ctx?: unknown): Promise<Response> {
     const adminToken = env?.ADMIN_TOKEN;
+    let app = defaultApp;
     if (adminToken) {
-      let app = configuredApps.get(adminToken);
-      if (!app) {
-        app = createAgoraWorkerApp({ adminToken });
-        configuredApps.set(adminToken, app);
+      let configured = configuredApps.get(adminToken);
+      if (!configured) {
+        configured = createAgoraWorkerApp({ adminToken });
+        configuredApps.set(adminToken, configured);
       }
-      return app.fetch(request, env);
+      app = configured;
     }
-    return defaultApp.fetch(request, env);
+
+    const namespace = env?.SESSION_COORDINATOR;
+    if (namespace && 'getByName' in namespace && request.method !== 'OPTIONS') {
+      const path = new URL(request.url).pathname;
+      const existing =
+        /^\/(?:api\/v1\/sessions|presenter|projector|audience)\/(session-\d+-[a-f0-9]{8})(?:\/|$)/.exec(
+          path,
+        );
+      if (existing?.[1]) return namespace.getByName(existing[1]).fetch(request);
+      if (request.method === 'POST' && /^\/api\/v1\/presentations\/[^/]+\/sessions$/.test(path)) {
+        if (!(await app.authorizeAdmin(request, env))) {
+          return errorResponse('Unauthorized: Admin authentication required', 401);
+        }
+        return namespace.getByName(generateSecureId('session')).fetch(request);
+      }
+    }
+    return app.fetch(request, env);
   },
 };
