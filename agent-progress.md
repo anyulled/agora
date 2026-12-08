@@ -924,3 +924,6 @@
 ### Bizum quality attributes poll — 2026-12-08T21:21:13+00:00
 - Added a dedicated slide immediately below Non-functional Requirements in hosted revision 8. Prepared the live metadata cache to reload when the revision hash changes.
 - Production Worker a0fa6f43-ce2e-4897-b147-483e87d7bd78 loaded the updated deck metadata. Seeded and revealed 10 labeled sample votes, then verified with Arrow Down that the original slide has no poll and the next slide displays all four result bars inline. Canonical verification passed 240 tests, and E2E, format and victory checks passed.
+
+### PR #64 review fixes — 2026-12-08T21:43:41+00:00
+- Linked issue #65, separated WebSocket handlers and slide interaction validation, and moved session hydration to the first request.
