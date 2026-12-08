@@ -251,8 +251,29 @@ export function renderLandingPageShell(): string {
  * Route: GET /admin
  * Admin presentation management dashboard (creation, listing, live session launcher, and deletion).
  */
-export function renderAdminPageShell(options?: { localDevToken?: string }): string {
+export interface AdminPageShellOptions {
+  localDevToken?: string;
+  accessEmail?: string;
+  accessLogoutUrl?: string;
+  publicOrigin?: string;
+}
+
+function stripTrailingSlashes(raw: string | undefined): string {
+  let out = (raw || '').trim();
+  while (out.endsWith('/')) {
+    out = out.slice(0, -1);
+  }
+  return out;
+}
+
+export function renderAdminPageShell(options?: AdminPageShellOptions): string {
   const safeLocalDevToken = JSON.stringify(options?.localDevToken ?? '');
+  const accessEmail = options?.accessEmail?.trim() || '';
+  const safeAccessEmail = JSON.stringify(accessEmail);
+  const accessLogoutUrl = options?.accessLogoutUrl?.trim() || '';
+  const publicOrigin = stripTrailingSlashes(options?.publicOrigin);
+  const safePublicOrigin = JSON.stringify(publicOrigin);
+  const portalHref = publicOrigin ? `${publicOrigin}/` : '/';
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -473,7 +494,7 @@ export function renderAdminPageShell(options?: { localDevToken?: string }): stri
   <body>
     <header>
       <h1 class="header-title">Agora Admin Console</h1>
-      <a href="/" class="nav-link">&larr; Attendee Portal</a>
+      <a href="${escapeHtml(portalHref)}" class="nav-link">&larr; Attendee Portal</a>
     </header>
 
     <main>
@@ -484,9 +505,17 @@ export function renderAdminPageShell(options?: { localDevToken?: string }): stri
       <section class="card" aria-labelledby="token-heading">
         <h2 id="token-heading">Admin Authentication</h2>
         <p id="token-help-text" style="color: var(--color-muted); font-size: 0.9rem; margin-top: 0;">
-          Admin tokens are kept for this browser tab session (sessionStorage) only.
+          ${
+            accessEmail
+              ? `Signed in via Cloudflare Access as <strong style="color: #93c5fd;">${escapeHtml(accessEmail)}</strong>.${
+                  accessLogoutUrl
+                    ? ` <a href="${escapeHtml(accessLogoutUrl)}" style="color: #93c5fd; margin-left: 0.5rem;">Sign out</a>`
+                    : ''
+                }`
+              : 'Admin tokens are kept for this browser tab session (sessionStorage) only.'
+          }
         </p>
-        <div style="display: flex; gap: 0.5rem; align-items: flex-end; flex-wrap: wrap;">
+        <div id="manual-token-controls" style="display: ${accessEmail ? 'none' : 'flex'}; gap: 0.5rem; align-items: flex-end; flex-wrap: wrap;">
           <div style="flex: 1; min-width: 240px;">
             <label for="admin-token">Admin Bearer Token</label>
             <input id="admin-token" type="password" placeholder="Enter admin token..." autocomplete="off" style="margin-bottom: 0;" />
@@ -561,6 +590,8 @@ export function renderAdminPageShell(options?: { localDevToken?: string }): stri
       const sessionBanner = document.getElementById('session-launched-container');
       const presList = document.getElementById('presentations-list');
       const localDevToken = ${safeLocalDevToken};
+      const accessEmail = ${safeAccessEmail};
+      const publicOrigin = ${safePublicOrigin};
 
       function normalizeAdminToken(raw) {
         const trimmed = (raw || '').trim();
@@ -626,7 +657,7 @@ export function renderAdminPageShell(options?: { localDevToken?: string }): stri
       async function api(path, options = {}) {
         const headers = { 'Content-Type': 'application/json', ...options.headers };
         const token = getActiveAdminToken();
-        if (token) {
+        if (!accessEmail && token) {
           headers['x-admin-token'] = token;
         }
         const res = await fetch('/api/v1' + path, { ...options, headers });
@@ -663,8 +694,8 @@ export function renderAdminPageShell(options?: { localDevToken?: string }): stri
               gitHubMeta +
               (p.description ? '<p style="margin: 0; color: var(--color-muted); font-size: 0.9rem;">' + p.description + '</p>' : '') +
               '<div class="pres-actions">' +
-                '<a href="/admin/editor/' + encodeURIComponent(p.id) + (adminToken ? '?token=' + encodeURIComponent(adminToken) : '') + '" class="btn-primary" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">Edit in 2D Studio</a>' +
-                '<a href="/deck/' + encodeURIComponent(p.id) + '/index.html" target="_blank" rel="noopener" class="btn-outline" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">View Deck</a>' +
+                '<a href="/admin/editor/' + encodeURIComponent(p.id) + (!accessEmail && adminToken ? '?token=' + encodeURIComponent(adminToken) : '') + '" class="btn-primary" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">Edit in 2D Studio</a>' +
+                '<a href="' + publicOrigin + '/deck/' + encodeURIComponent(p.id) + '/index.html" target="_blank" rel="noopener" class="btn-outline" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">View Deck</a>' +
                 gitHubSyncBtn +
                 '<button type="button" class="btn-primary btn-launch" data-id="' + p.id + '">Start Live Session</button>' +
                 '<button type="button" class="btn-danger btn-delete" data-id="' + p.id + '" data-title="' + (p.title || 'Untitled').replace(/"/g, '&quot;') + '">Delete</button>' +
@@ -750,9 +781,9 @@ export function renderAdminPageShell(options?: { localDevToken?: string }): stri
       }
 
       function displayLaunchedSession(session) {
-        const presenterUrl = '/presenter/' + encodeURIComponent(session.id) + '?token=' + encodeURIComponent(session.presenterToken);
-        const audienceUrl = '/audience/' + encodeURIComponent(session.id);
-        const projectorUrl = '/projector/' + encodeURIComponent(session.id);
+        const presenterUrl = publicOrigin + '/presenter/' + encodeURIComponent(session.id) + '?token=' + encodeURIComponent(session.presenterToken);
+        const audienceUrl = publicOrigin + '/audience/' + encodeURIComponent(session.id);
+        const projectorUrl = publicOrigin + '/projector/' + encodeURIComponent(session.id);
 
         sessionBanner.hidden = false;
         sessionBanner.innerHTML = '<h3>Live Session Active</h3>' +
@@ -762,8 +793,8 @@ export function renderAdminPageShell(options?: { localDevToken?: string }): stri
             '<input id="display-token" type="text" readonly value="' + session.presenterToken + '" style="margin-bottom: 0.25rem;" />' +
           '</div>' +
           '<div class="session-links">' +
-            '<a href="/deck/' + encodeURIComponent(session.presentationId) + '/index.html?sessionId=' + encodeURIComponent(session.id) + '&token=' + encodeURIComponent(session.presenterToken) + '" target="_blank" rel="noopener">Presenter Deck (Synced) &rarr;</a>' +
-            '<a href="/deck/' + encodeURIComponent(session.presentationId) + '/index.html?sessionId=' + encodeURIComponent(session.id) + '&role=projection" target="_blank" rel="noopener">Projector Deck (Synced) &rarr;</a>' +
+            '<a href="' + publicOrigin + '/deck/' + encodeURIComponent(session.presentationId) + '/index.html?sessionId=' + encodeURIComponent(session.id) + '&token=' + encodeURIComponent(session.presenterToken) + '" target="_blank" rel="noopener">Presenter Deck (Synced) &rarr;</a>' +
+            '<a href="' + publicOrigin + '/deck/' + encodeURIComponent(session.presentationId) + '/index.html?sessionId=' + encodeURIComponent(session.id) + '&role=projection" target="_blank" rel="noopener">Projector Deck (Synced) &rarr;</a>' +
             '<a href="' + presenterUrl + '" target="_blank" rel="noopener">Open Presenter Console &rarr;</a>' +
             '<a href="' + audienceUrl + '" target="_blank" rel="noopener">Open Audience Companion &rarr;</a>' +
             '<a href="' + projectorUrl + '" target="_blank" rel="noopener">Open Projector View &rarr;</a>' +

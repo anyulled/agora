@@ -2,10 +2,14 @@ name = 'agora-worker'
 main = '../../apps/worker/src/index.ts'
 compatibility_date = '2024-11-01'
 compatibility_flags = ['nodejs_compat']
+workers_dev = false
 
 [vars]
 ENVIRONMENT = 'production'
-ADMIN_TOKEN = 'agora-admin-secret-token'
+PUBLIC_ORIGIN = 'https://agora-room.dev'
+ADMIN_ORIGIN = 'https://admin.agora-room.dev'
+CF_ACCESS_TEAM_DOMAIN = 'agora-room.cloudflareaccess.com'
+CF_ACCESS_AUD = '93bf3a5a168938684b852691c9390b5647fc784cbf269b8221c76a4ee57c849c'
 
 [[d1_databases]]
 binding = 'DB'

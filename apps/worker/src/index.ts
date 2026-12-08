@@ -62,6 +62,7 @@ import type {
   LocalDurableObjectState,
   LocalR2Bucket,
 } from './cloudflare-emulator';
+import { normalizeTeamDomain, verifyCloudflareAccessJwt } from './cloudflare-access';
 import { renderDeckEditorPageShell } from './editor-shell';
 import { AGORA_OPENAPI_SPEC, renderOpenApiDocsHtml } from './openapi';
 import {
@@ -82,6 +83,7 @@ import {
   type ZipEntry,
 } from './zip-parser';
 
+export * from './cloudflare-access';
 export * from './cloudflare-emulator';
 export * from './openapi';
 export * from './web-shells';
@@ -90,6 +92,10 @@ export * from './zip-parser';
 export interface WorkerEnv {
   ADMIN_TOKEN?: string;
   ENVIRONMENT?: string;
+  PUBLIC_ORIGIN?: string;
+  ADMIN_ORIGIN?: string;
+  CF_ACCESS_TEAM_DOMAIN?: string;
+  CF_ACCESS_AUD?: string;
   DB?: LocalD1Database | Record<string, unknown>;
   ASSETS_BUCKET?: LocalR2Bucket | Record<string, unknown>;
   SESSION_COORDINATOR?: LocalDurableObjectNamespace | Record<string, unknown>;
@@ -109,6 +115,7 @@ export interface AgoraWorkerAppOptions {
   maxQuestionsPerWindow?: number;
   maxReactionsPerWindow?: number;
   rateWindowMs?: number;
+  jwksFetch?: typeof fetch;
 }
 
 export function sanitizeText(input: string): string {
@@ -1490,29 +1497,69 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     return coord;
   }
 
-  function authorizeAdmin(request: Request): boolean {
+  function extractAdminBearerToken(request: Request): string | undefined {
     const authHeader = request.headers.get('Authorization');
     const customHeader = request.headers.get('x-admin-token');
-    const token = authHeader?.startsWith('Bearer ')
+    return authHeader?.startsWith('Bearer ')
       ? authHeader.slice(7).trim()
       : customHeader?.startsWith('Bearer ')
         ? customHeader.slice(7).trim()
         : customHeader?.trim();
-
-    return token === adminSecret;
   }
 
-  function authorizePresenter(
+  async function resolveAdminIdentity(
     request: Request,
+    env?: WorkerEnv,
+  ): Promise<{ ok: boolean; email?: string; viaAccess?: boolean }> {
+    const accessTeamDomain = env?.CF_ACCESS_TEAM_DOMAIN?.trim();
+    const accessAud = env?.CF_ACCESS_AUD?.trim();
+    const token = extractAdminBearerToken(request);
+
+    if (accessTeamDomain && accessAud) {
+      const identity = await verifyCloudflareAccessJwt(request, {
+        teamDomain: accessTeamDomain,
+        aud: accessAud,
+        fetchFn: options?.jwksFetch,
+      });
+      if (identity) {
+        return {
+          ok: true,
+          email: identity.email || identity.commonName || 'service-token',
+          viaAccess: true,
+        };
+      }
+
+      // Allow CLI/automation fallback ONLY when an explicit non-default ADMIN_TOKEN is configured
+      const explicitSecret = env?.ADMIN_TOKEN?.trim() || options?.adminToken?.trim();
+      if (
+        explicitSecret &&
+        explicitSecret !== 'agora-admin-secret-token' &&
+        token === explicitSecret
+      ) {
+        return { ok: true };
+      }
+      return { ok: false };
+    }
+
+    const expectedSecret = env?.ADMIN_TOKEN?.trim() || adminSecret;
+    return { ok: Boolean(token && token === expectedSecret) };
+  }
+
+  async function authorizeAdmin(request: Request, env?: WorkerEnv): Promise<boolean> {
+    return (await resolveAdminIdentity(request, env)).ok;
+  }
+
+  async function authorizePresenter(
+    request: Request,
+    env: WorkerEnv | undefined,
     sessionId: string,
     explicitToken?: string | null,
-  ): boolean {
-    if (authorizeAdmin(request)) return true;
-
+  ): Promise<boolean> {
     const token = getPresenterToken(request, explicitToken);
-
     const expectedToken = store.presenterTokens.get(sessionId);
-    return Boolean(token && expectedToken && token === expectedToken);
+    if (token && expectedToken && token === expectedToken) return true;
+
+    return authorizeAdmin(request, env);
   }
 
   function getParticipantFromToken(
@@ -2542,10 +2589,32 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     }
   }
 
+  function trimOriginTrailingSlashes(raw: string | undefined): string {
+    let out = (raw || '').trim();
+    while (out.endsWith('/')) {
+      out = out.slice(0, -1);
+    }
+    return out;
+  }
+
+  function parseHostname(originStr: string): string {
+    if (!originStr) return '';
+    try {
+      return new URL(originStr).hostname.toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+
   async function handleRequest(request: Request, env?: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method.toUpperCase();
+    const publicOrigin = trimOriginTrailingSlashes(env?.PUBLIC_ORIGIN);
+    const adminOrigin = trimOriginTrailingSlashes(env?.ADMIN_ORIGIN);
+    const publicHostname = parseHostname(publicOrigin);
+    const adminHostname = parseHostname(adminOrigin);
+    const reqHostname = url.hostname.toLowerCase();
 
     // CORS preflight
     if (method === 'OPTIONS') {
@@ -2555,9 +2624,19 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
           'Access-Control-Allow-Headers':
-            'Content-Type, Authorization, x-admin-token, x-presenter-token, x-participant-token, x-confirm-destroy',
+            'Content-Type, Authorization, x-admin-token, x-presenter-token, x-participant-token, x-confirm-destroy, Cf-Access-Jwt-Assertion, CF-Access-Client-Id, CF-Access-Client-Secret',
         },
       });
+    }
+
+    // Split-subdomain routing (e.g. agora-room.dev -> public, admin.agora-room.dev -> Cloudflare Access Admin UI)
+    if (publicHostname && adminHostname && publicHostname !== adminHostname) {
+      if (reqHostname === publicHostname && (path === '/admin' || path.startsWith('/admin/'))) {
+        return Response.redirect(`${adminOrigin}${path}${url.search}`, 302);
+      }
+      if (reqHostname === adminHostname && method === 'GET' && path === '/') {
+        return Response.redirect(`${adminOrigin}/admin`, 302);
+      }
     }
 
     // OpenAPI 3.1.0 Specification & Interactive Documentation
@@ -2580,7 +2659,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       }
 
       const presenterToken = url.searchParams.get('token');
-      if (!authorizePresenter(request, sessionId, presenterToken)) {
+      if (!(await authorizePresenter(request, env, sessionId, presenterToken))) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
 
@@ -2630,23 +2709,60 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
     // GET /admin - Admin presentation management dashboard
     if (method === 'GET' && path === '/admin') {
+      if (env?.CF_ACCESS_TEAM_DOMAIN?.trim() && env?.CF_ACCESS_AUD?.trim()) {
+        const adminAuth = await resolveAdminIdentity(request, env);
+        if (!adminAuth.ok) {
+          return errorResponse('Unauthorized: Cloudflare Access authentication required', 401);
+        }
+        const teamDomain = normalizeTeamDomain(env.CF_ACCESS_TEAM_DOMAIN);
+        return htmlResponse(
+          renderAdminPageShell({
+            accessEmail: adminAuth.email,
+            accessLogoutUrl: `https://${teamDomain}/cdn-cgi/access/logout`,
+            publicOrigin: publicOrigin || undefined,
+          }),
+        );
+      }
+
       const isLocalDevHost =
         (url.hostname === '127.0.0.1' || url.hostname === 'localhost') &&
         adminSecret === 'agora-admin-secret-token';
       return htmlResponse(
-        renderAdminPageShell(isLocalDevHost ? { localDevToken: adminSecret } : undefined),
+        renderAdminPageShell({
+          localDevToken: isLocalDevHost ? adminSecret : undefined,
+          publicOrigin: publicOrigin || undefined,
+        }),
       );
     }
 
     // GET /admin/editor/:presentationId - Built-in 2D Reveal.js Studio
     const editorPageMatch = path.match(/^\/admin\/editor\/([^/]+)$/);
     if (method === 'GET' && editorPageMatch) {
+      let accessEmail: string | undefined;
+      if (env?.CF_ACCESS_TEAM_DOMAIN?.trim() && env?.CF_ACCESS_AUD?.trim()) {
+        const adminAuth = await resolveAdminIdentity(request, env);
+        if (!adminAuth.ok) {
+          return errorResponse('Unauthorized: Cloudflare Access authentication required', 401);
+        }
+        accessEmail = adminAuth.email;
+      }
+
       const presentationId = editorPageMatch[1]!;
       const presentation = await hydratePresentationFromD1(env, presentationId);
       if (!presentation) {
         return errorResponse('Presentation not found', 404);
       }
-      return htmlResponse(renderDeckEditorPageShell(presentation));
+      const isLocalDevHost =
+        !accessEmail &&
+        (url.hostname === '127.0.0.1' || url.hostname === 'localhost') &&
+        adminSecret === 'agora-admin-secret-token';
+      return htmlResponse(
+        renderDeckEditorPageShell(presentation, {
+          accessEmail,
+          localDevToken: isLocalDevHost ? adminSecret : undefined,
+          publicOrigin: publicOrigin || undefined,
+        }),
+      );
     }
 
     // GET /audience/:sessionId - Mobile audience companion page
@@ -2729,7 +2845,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
     // 1. POST /api/v1/presentations (Admin)
     if (method === 'POST' && path === '/api/v1/presentations') {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
 
@@ -2790,7 +2906,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
     // 1b. POST /api/v1/presentations/upload (Admin - Ingest Reveal.js ZIP or HTML Deck)
     if (method === 'POST' && path === '/api/v1/presentations/upload') {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
 
@@ -2922,7 +3038,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
     // 1c. POST /api/v1/presentations/github-sync (Admin - Ingest or sync Reveal.js deck from GitHub repository)
     if (method === 'POST' && path === '/api/v1/presentations/github-sync') {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
 
@@ -3096,7 +3212,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       /^\/api\/v1\/presentations\/([^/]+)\/navigation-rules$/,
     );
     if (navigationRulesMatch && method === 'GET') {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
       const presentationId = navigationRulesMatch[1]!;
@@ -3106,7 +3222,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     }
 
     if (navigationRulesMatch && method === 'POST') {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
       const presentationId = navigationRulesMatch[1]!;
@@ -3147,7 +3263,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       /^\/api\/v1\/presentations\/([^/]+)\/navigation-rules\/([^/]+)$/,
     );
     if (navigationRuleMatch && method === 'DELETE') {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
       const [, presentationId, ruleId] = navigationRuleMatch;
@@ -3189,7 +3305,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
     // 3. PUT & PATCH /api/v1/presentations/:id (Admin)
     if ((method === 'PATCH' || method === 'PUT') && presMatch) {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
       const id = presMatch[1]!;
@@ -3259,7 +3375,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
     // 4. DELETE /api/v1/presentations/:id (Admin, confirmDestroy required)
     if (method === 'DELETE' && presMatch) {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
 
@@ -3304,7 +3420,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     // 5. POST /api/v1/presentations/:id/duplicate (Admin, SPEC-017)
     const dupMatch = path.match(/^\/api\/v1\/presentations\/([^/]+)\/duplicate$/);
     if (method === 'POST' && dupMatch) {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
       const sourceId = dupMatch[1]!;
@@ -3359,7 +3475,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     // 6. POST /api/v1/presentations/:id/assets (Admin)
     const assetMatch = path.match(/^\/api\/v1\/presentations\/([^/]+)\/assets$/);
     if (method === 'POST' && assetMatch) {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
       const presentationId = assetMatch[1]!;
@@ -3454,7 +3570,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     // 6b. GET & PUT /api/v1/presentations/:id/editor (Admin - 2D Reveal.js Deck Document)
     const editorApiMatch = path.match(/^\/api\/v1\/presentations\/([^/]+)\/editor$/);
     if (editorApiMatch && (method === 'GET' || method === 'PUT')) {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
       const presentationId = editorApiMatch[1]!;
@@ -3605,7 +3721,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     // 6c. POST /api/v1/presentations/:id/deck-assets (Admin - Upload image for 2D editor)
     const deckAssetUploadMatch = path.match(/^\/api\/v1\/presentations\/([^/]+)\/deck-assets$/);
     if (method === 'POST' && deckAssetUploadMatch) {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
       const presentationId = deckAssetUploadMatch[1]!;
@@ -3686,7 +3802,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     // 7. POST /api/v1/presentations/:id/sessions (Admin/Presenter)
     const sessionCreateMatch = path.match(/^\/api\/v1\/presentations\/([^/]+)\/sessions$/);
     if (method === 'POST' && sessionCreateMatch) {
-      if (!authorizeAdmin(request)) {
+      if (!(await authorizeAdmin(request, env))) {
         return errorResponse('Unauthorized: Admin authentication required', 401);
       }
       const presentationId = sessionCreateMatch[1]!;
@@ -3705,7 +3821,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       const slides = store.slides.get(presentationId) || [];
       const firstSlideId = initialStatus === 'live' ? slides[0]?.id || null : null;
 
-      const audienceUrl = `${url.origin}/audience/${sessionId}`;
+      const audienceOrigin = publicOrigin || url.origin;
+      const audienceUrl = `${audienceOrigin}/audience/${sessionId}`;
       const qrSvg = await QRCode.toString(audienceUrl, {
         type: 'svg',
         margin: 2,
@@ -3749,7 +3866,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       if (!session) {
         return errorResponse('Session not found', 404);
       }
-      if (!authorizePresenter(request, sessionId)) {
+      if (!(await authorizePresenter(request, env, sessionId))) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
       if (session.status === 'completed') {
@@ -3829,7 +3946,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
       const questions = store.questions.get(sessionId) || [];
       const sessionPolls = store.polls.get(sessionId) || [];
-      const isPresenter = authorizePresenter(request, sessionId);
+      const isPresenter = await authorizePresenter(request, env, sessionId);
       const accessiblePolls = isPresenter
         ? sessionPolls
         : sessionPolls.filter((poll) => isSlideRevealed(session, poll.slideId));
@@ -3878,7 +3995,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     if (method === 'POST' && slideMatch) {
       const sessionId = slideMatch[1]!;
       const session = await hydrateSessionFromDO(env, sessionId);
-      if (!authorizePresenter(request, sessionId)) {
+      if (!(await authorizePresenter(request, env, sessionId))) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
       if (!session) {
@@ -3951,7 +4068,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     if (method === 'POST' && completeMatch) {
       const sessionId = completeMatch[1]!;
       const session = await hydrateSessionFromDO(env, sessionId);
-      if (!authorizePresenter(request, sessionId)) {
+      if (!(await authorizePresenter(request, env, sessionId))) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
       if (!session) {
@@ -4172,7 +4289,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     const questionUpdateMatch = path.match(/^\/api\/v1\/sessions\/([^/]+)\/questions\/([^/]+)$/);
     if (method === 'PATCH' && questionUpdateMatch) {
       const sessionId = questionUpdateMatch[1]!;
-      if (!authorizePresenter(request, sessionId)) {
+      if (!(await authorizePresenter(request, env, sessionId))) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
 
@@ -4256,7 +4373,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       if (!session) {
         return errorResponse('Session not found', 404);
       }
-      const isPresenter = authorizePresenter(request, sessionId);
+      const isPresenter = await authorizePresenter(request, env, sessionId);
       const pollList = store.polls.get(sessionId) || [];
       const accessiblePolls = isPresenter
         ? pollList
@@ -4270,7 +4387,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       const sessionId = pollCreateMatch[1]!;
       const session = await hydrateSessionFromDO(env, sessionId);
       if (!session) return errorResponse('Session not found', 404);
-      if (!authorizePresenter(request, sessionId)) {
+      if (!(await authorizePresenter(request, env, sessionId))) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
 
@@ -4395,7 +4512,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       if (!(await hydrateSessionFromDO(env, sessionId!))) {
         return errorResponse('Session not found', 404);
       }
-      if (!authorizePresenter(request, sessionId!)) {
+      if (!(await authorizePresenter(request, env, sessionId!))) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
 
@@ -4443,7 +4560,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       if (!(await hydrateSessionFromDO(env, sessionId))) {
         return errorResponse('Session not found', 404);
       }
-      if (!authorizePresenter(request, sessionId)) {
+      if (!(await authorizePresenter(request, env, sessionId))) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
 
@@ -4583,7 +4700,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       if (!session) {
         return errorResponse('Session not found', 404);
       }
-      const isPresenter = authorizePresenter(request, sessionId);
+      const isPresenter = await authorizePresenter(request, env, sessionId);
       const list = store.wordClouds.get(sessionId) || [];
       const accessible = isPresenter
         ? list
@@ -4599,7 +4716,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       if (!session) {
         return errorResponse('Session not found', 404);
       }
-      if (!authorizePresenter(request, sessionId)) {
+      if (!(await authorizePresenter(request, env, sessionId))) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
 
@@ -4650,7 +4767,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       if (!session) {
         return errorResponse('Session not found', 404);
       }
-      if (!authorizePresenter(request, sessionId!)) {
+      if (!(await authorizePresenter(request, env, sessionId!))) {
         return errorResponse('Unauthorized: Presenter authentication required', 403);
       }
 

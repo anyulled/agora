@@ -5,11 +5,33 @@ import { escapeHtml, serializeInlineJson } from './web-shells';
  * Route: GET /admin/editor/:presentationId
  * Built-in 2D (4-direction) Reveal.js Visual Studio hosted directly on Cloudflare Worker.
  */
-export function renderDeckEditorPageShell(presentation: Presentation): string {
+export interface DeckEditorPageShellOptions {
+  localDevToken?: string;
+  accessEmail?: string;
+  publicOrigin?: string;
+}
+
+function stripEditorTrailingSlashes(raw: string | undefined): string {
+  let out = (raw || '').trim();
+  while (out.endsWith('/')) {
+    out = out.slice(0, -1);
+  }
+  return out;
+}
+
+export function renderDeckEditorPageShell(
+  presentation: Presentation,
+  options?: DeckEditorPageShellOptions,
+): string {
   const safePresId = serializeInlineJson(presentation.id);
   const safePresTitle = serializeInlineJson(presentation.title || 'Untitled Presentation');
   const safeThemes = serializeInlineJson(REVEAL_THEMES);
   const safeTransitions = serializeInlineJson(REVEAL_TRANSITIONS);
+  const accessEmail = options?.accessEmail?.trim() || '';
+  const safeAccessEmail = serializeInlineJson(accessEmail);
+  const safeLocalDevToken = serializeInlineJson(options?.localDevToken ?? '');
+  const publicOrigin = stripEditorTrailingSlashes(options?.publicOrigin);
+  const safePublicOrigin = serializeInlineJson(publicOrigin);
 
   const themeOptions = REVEAL_THEMES.map(
     (t) => `<option value="${t}">${t[0]!.toUpperCase()}${t.slice(1)}</option>`,
@@ -175,12 +197,17 @@ export function renderDeckEditorPageShell(presentation: Presentation): string {
       <select id="deck-theme" aria-label="Reveal.js theme">${themeOptions}</select>
       <label for="deck-transition" class="save-status">Transition</label>
       <select id="deck-transition" aria-label="Slide transition">${transitionOptions}</select>
-      <input id="editor-admin-token" type="password" placeholder="Admin token" aria-label="Admin token" style="width: 145px;" />
-      <button type="button" id="btn-apply-token">Load</button>
+      ${
+        accessEmail
+          ? `<span class="save-status" title="Authenticated via Cloudflare Access">${escapeHtml(accessEmail)}</span>`
+          : ''
+      }
+      <input id="editor-admin-token" type="password" placeholder="Admin token" aria-label="Admin token" style="width: 145px;${accessEmail ? ' display: none;' : ''}" />
+      <button type="button" id="btn-apply-token"${accessEmail ? ' style="display: none;"' : ''}>Load</button>
       <div class="topbar-spacer">
         <span id="save-status" class="save-status" aria-live="polite">Ready</span>
         <button type="button" id="btn-save-deck" class="btn-primary">Save Deck</button>
-        <a id="link-view-deck" href="/deck/${encodeURIComponent(presentation.id)}/index.html" target="_blank" rel="noopener" class="topbar-back">Present Deck</a>
+        <a id="link-view-deck" href="${escapeHtml(publicOrigin)}/deck/${encodeURIComponent(presentation.id)}/index.html" target="_blank" rel="noopener" class="topbar-back">Present Deck</a>
         <button type="button" id="btn-launch-session" class="btn-success">Start Live Session</button>
       </div>
     </header>
@@ -319,9 +346,15 @@ export function renderDeckEditorPageShell(presentation: Presentation): string {
       const REVEAL_THEMES = ${safeThemes};
       const REVEAL_TRANSITIONS = ${safeTransitions};
       const REVEAL_CDN = 'https://cdn.jsdelivr.net/npm/reveal.js@5.1.0';
+      const accessEmail = ${safeAccessEmail};
+      const localDevToken = ${safeLocalDevToken};
+      const publicOrigin = ${safePublicOrigin};
 
-      let adminToken = new URLSearchParams(window.location.search).get('token') || '';
-      if (!adminToken) adminToken = 'agora-admin-secret-token';
+      let storedEditorToken = '';
+      try {
+        storedEditorToken = sessionStorage.getItem('agora-admin-token') || '';
+      } catch {}
+      let adminToken = new URLSearchParams(window.location.search).get('token') || storedEditorToken || localDevToken || '';
       const tokenEl = document.getElementById('editor-admin-token');
       tokenEl.value = adminToken;
 
@@ -367,7 +400,7 @@ export function renderDeckEditorPageShell(presentation: Presentation): string {
 
       async function api(path, options = {}) {
         const headers = { ...(options.headers || {}) };
-        if (adminToken) headers['x-admin-token'] = adminToken;
+        if (!accessEmail && adminToken) headers['x-admin-token'] = adminToken;
         if (!(options.body instanceof FormData) && !headers['Content-Type']) {
           headers['Content-Type'] = 'application/json';
         }
@@ -789,9 +822,9 @@ export function renderDeckEditorPageShell(presentation: Presentation): string {
           document.getElementById('session-modal-body').innerHTML =
             '<p style="margin:0;">Session ID: <code>' + escHtml(session.id) + '</code></p>' +
             '<p style="margin:0; font-size:0.85rem; color:var(--muted);">Presenter Token: <code>' + escHtml(session.presenterToken) + '</code></p>' +
-            '<a href="/projector/' + encodeURIComponent(session.id) + '" target="_blank" rel="noopener">Open Projector View (Stage) &rarr;</a>' +
-            '<a href="/presenter/' + encodeURIComponent(session.id) + '?token=' + encodeURIComponent(session.presenterToken) + '" target="_blank" rel="noopener">Open Presenter Console &rarr;</a>' +
-            '<a href="/audience/' + encodeURIComponent(session.id) + '" target="_blank" rel="noopener">Open Audience Companion &rarr;</a>';
+            '<a href="' + publicOrigin + '/projector/' + encodeURIComponent(session.id) + '" target="_blank" rel="noopener">Open Projector View (Stage) &rarr;</a>' +
+            '<a href="' + publicOrigin + '/presenter/' + encodeURIComponent(session.id) + '?token=' + encodeURIComponent(session.presenterToken) + '" target="_blank" rel="noopener">Open Presenter Console &rarr;</a>' +
+            '<a href="' + publicOrigin + '/audience/' + encodeURIComponent(session.id) + '" target="_blank" rel="noopener">Open Audience Companion &rarr;</a>';
           sessionModal.style.display = 'grid';
         } catch (err) {
           setStatus('Failed to start session: ' + err.message, 'error');
