@@ -349,7 +349,9 @@ export function renderAdminPageShell(): string {
         outline: 2px solid #60a5fa;
         outline-offset: 2px;
       }
-      button {
+      button,
+      a.btn-primary,
+      a.btn-outline {
         min-height: 44px;
         padding: 0.65rem 1.2rem;
         border-radius: 8px;
@@ -551,15 +553,30 @@ export function renderAdminPageShell(): string {
     </main>
 
     <script>
-      let adminToken = '';
       const tokenInput = document.getElementById('admin-token');
       const saveTokenBtn = document.getElementById('btn-save-token');
       const statusDiv = document.getElementById('status-container');
       const sessionBanner = document.getElementById('session-launched-container');
       const presList = document.getElementById('presentations-list');
 
+      let adminToken = new URLSearchParams(window.location.search).get('token') || '';
+      if (adminToken) {
+        tokenInput.value = adminToken;
+      }
+
+      function getActiveAdminToken() {
+        return (tokenInput.value || '').trim() || adminToken;
+      }
+
+      tokenInput.addEventListener('input', () => {
+        adminToken = (tokenInput.value || '').trim();
+      });
+
       function setStatus(msg, isError = false) {
         statusDiv.innerHTML = '<div class="status-banner ' + (isError ? 'status-error' : 'status-success') + '">' + msg + '</div>';
+        if (isError && typeof statusDiv.scrollIntoView === 'function') {
+          statusDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
         if (!isError) {
           setTimeout(() => { statusDiv.innerHTML = ''; }, 4000);
         }
@@ -573,13 +590,16 @@ export function renderAdminPageShell(): string {
 
       async function api(path, options = {}) {
         const headers = { 'Content-Type': 'application/json', ...options.headers };
-        if (adminToken) {
-          headers['x-admin-token'] = adminToken;
+        const token = getActiveAdminToken();
+        if (token) {
+          headers['x-admin-token'] = token;
         }
         const res = await fetch('/api/v1' + path, { ...options, headers });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          throw new Error(data.error || ('Request failed (' + res.status + ')'));
+          const err = new Error(data.error || ('Request failed (' + res.status + ')'));
+          err.status = res.status;
+          throw err;
         }
         return data;
       }
@@ -627,6 +647,9 @@ export function renderAdminPageShell(): string {
         document.querySelectorAll('.btn-launch').forEach((btn) => {
           btn.addEventListener('click', async () => {
             const id = btn.getAttribute('data-id');
+            const originalText = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Starting...';
             try {
               const session = await api('/presentations/' + encodeURIComponent(id) + '/sessions', {
                 method: 'POST',
@@ -635,7 +658,15 @@ export function renderAdminPageShell(): string {
               displayLaunchedSession(session);
               setStatus('Live session started!');
             } catch (err) {
-              setStatus('Error starting session: ' + err.message, true);
+              if (err.status === 401 || err.status === 403 || /unauthorized/i.test(err.message || '')) {
+                setStatus('Admin token required to start a live session. Enter your Admin Bearer Token above and try again.', true);
+                tokenInput.focus();
+              } else {
+                setStatus('Error starting session: ' + err.message, true);
+              }
+            } finally {
+              btn.disabled = false;
+              btn.textContent = originalText;
             }
           });
         });
@@ -702,6 +733,9 @@ export function renderAdminPageShell(): string {
             '<a href="' + audienceUrl + '" target="_blank" rel="noopener">Open Audience Companion &rarr;</a>' +
             '<a href="' + projectorUrl + '" target="_blank" rel="noopener">Open Projector View &rarr;</a>' +
           '</div>';
+        if (typeof sessionBanner.scrollIntoView === 'function') {
+          sessionBanner.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       }
 
       const dropzone = document.getElementById('dropzone');
@@ -754,7 +788,8 @@ export function renderAdminPageShell(): string {
           if (title) fd.append('title', title);
 
           const headers = {};
-          if (adminToken) headers['x-admin-token'] = adminToken;
+          const token = getActiveAdminToken();
+          if (token) headers['x-admin-token'] = token;
 
           const res = await fetch('/api/v1/presentations/upload', {
             method: 'POST',
@@ -1284,8 +1319,9 @@ export function renderAudiencePageShell(sessionId: string): string {
             slideMeta.textContent = data.session.status;
           }
 
+          const revealedIds = Array.isArray(data.session.revealedSlideIds) ? data.session.revealedSlideIds : [];
           renderPolls(data.activePolls || []);
-          renderWordClouds(data.activeWordClouds || []);
+          renderWordClouds(data.activeWordClouds || [], revealedIds, slides);
           renderQuestions(data.questions || []);
         } catch {
           // ignore transient background fetch errors
@@ -1403,22 +1439,44 @@ export function renderAudiencePageShell(sessionId: string): string {
         });
       }
 
-      function renderWordClouds(wordClouds) {
-        const slideWcs = wordClouds.filter((wc) => wc.slideId === currentSlideId && wc.status === 'open');
-        if (slideWcs.length === 0) {
-          wordcloudsContainer.innerHTML = '<p style="color: var(--color-muted); font-size: 0.9rem;">No active word clouds on this slide.</p>';
+      function renderWordClouds(wordClouds, revealedIds, slides) {
+        const revealedSet = new Set(Array.isArray(revealedIds) ? revealedIds : []);
+        const slideTitleMap = new Map((slides || []).map((s) => [s.id, s.title]));
+        const visibleWcs = wordClouds
+          .filter((wc) => {
+            const isRevealed = wc.slideId === currentSlideId || revealedSet.has(wc.slideId);
+            if (!isRevealed) return false;
+            return wc.status === 'open' || (wc.terms && wc.terms.length > 0);
+          })
+          .sort((a, b) => {
+            if (a.slideId === currentSlideId && b.slideId !== currentSlideId) return -1;
+            if (b.slideId === currentSlideId && a.slideId !== currentSlideId) return 1;
+            return 0;
+          });
+        if (visibleWcs.length === 0) {
+          wordcloudsContainer.innerHTML = '<p style="color: var(--color-muted); font-size: 0.9rem;">No active word clouds on revealed slides yet.</p>';
           return;
         }
-        wordcloudsContainer.innerHTML = slideWcs.map((wc) => {
+        wordcloudsContainer.innerHTML = visibleWcs.map((wc) => {
           const chips = (wc.terms || []).slice(0, 12).map((t) =>
             '<span class="wc-chip">' + esc(t.term) + ' <strong>(' + t.count + ')</strong></span>'
           ).join('');
+          const slideLabel = slideTitleMap.get(wc.slideId) || wc.slideId;
+          const isCurrent = wc.slideId === currentSlideId;
+          const isClosed = wc.status !== 'open';
+          const badge = isCurrent ? 'Current Slide' : esc(slideLabel);
           return '<div style="margin-bottom: 0.75rem; padding: 0.75rem; background: rgba(9,13,22,0.7); border-radius: 8px;">' +
+            '<div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; flex-wrap: wrap;">' +
+              '<span style="font-size: 0.75rem; color: #93c5fd; font-weight: 600;">' + badge + '</span>' +
+              (isClosed ? '<span style="font-size: 0.75rem; color: var(--color-muted);">Closed</span>' : '') +
+            '</div>' +
             '<p style="font-weight: 600; margin: 0 0 0.5rem;">' + esc(wc.prompt || 'Share a word') + '</p>' +
-            '<form class="wc-submit-form" data-prompt-id="' + esc(wc.promptId) + '" style="display: flex; gap: 0.5rem;">' +
-              '<input type="text" maxlength="60" placeholder="Enter a word or short phrase..." required style="margin-bottom: 0; flex: 1;" />' +
-              '<button type="submit" class="btn-primary" style="width: auto; padding: 0 1rem;">Send</button>' +
-            '</form>' +
+            (isClosed
+              ? ''
+              : '<form class="wc-submit-form" data-prompt-id="' + esc(wc.promptId) + '" style="display: flex; gap: 0.5rem;">' +
+                  '<input type="text" maxlength="60" placeholder="Enter a word or short phrase..." required style="margin-bottom: 0; flex: 1;" />' +
+                  '<button type="submit" class="btn-primary" style="width: auto; padding: 0 1rem;">Send</button>' +
+                '</form>') +
             (chips ? '<div class="wc-chips">' + chips + '</div>' : '') +
           '</div>';
         }).join('');
@@ -1599,6 +1657,42 @@ export function renderAgoraRevealPluginJs(): string {
     return sid ? sid.trim() : ('slide-' + (h + 1) + (v > 0 ? '-' + (v + 1) : ''));
   }
 
+  function escHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function injectAgoraSlideStylesOnce() {
+    if (typeof document === 'undefined' || !document.head || document.getElementById('agora-slide-component-styles')) {
+      return;
+    }
+    var style = document.createElement('style');
+    style.id = 'agora-slide-component-styles';
+    style.textContent =
+      '.agora-slide-poll{background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:14px;padding:1rem 1.25rem;text-align:left;font-size:0.56em;line-height:1.4;box-shadow:0 10px 28px rgba(2,6,23,0.22);}' +
+      '.agora-poll-head{display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.65rem;}' +
+      '.agora-poll-badge{background:#0b7c96;color:#fff;padding:0.2rem 0.6rem;border-radius:999px;font-size:0.8em;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;}' +
+      '.agora-avg-pill{background:rgba(217,130,11,0.2);color:#fbbf24;border:1px solid rgba(251,191,36,0.4);padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;margin-bottom:0.65rem;display:inline-block;}' +
+      '.agora-poll-opts{display:grid;gap:0.45rem;}' +
+      '.agora-poll-opt{background:#1e293b;border-radius:8px;padding:0.45rem 0.7rem;}' +
+      '.agora-poll-opt-row{display:flex;justify-content:space-between;gap:0.5rem;font-weight:600;margin-bottom:0.25rem;}' +
+      '.agora-bar-track{height:8px;background:#334155;border-radius:999px;overflow:hidden;}' +
+      '.agora-bar-fill{height:100%;background:linear-gradient(90deg,#38bdf8,#0b7c96);border-radius:999px;}' +
+      '.agora-slide-qa{background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:14px;padding:1rem 1.25rem;text-align:left;font-size:0.54em;max-height:62vh;overflow-y:auto;}' +
+      '.agora-qa-list{display:grid;gap:0.55rem;margin-top:0.65rem;}' +
+      '.agora-qa-card{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:0.65rem 0.85rem;}' +
+      '.agora-qa-meta{display:flex;gap:0.5rem;align-items:center;font-size:0.85em;color:#94a3b8;margin-bottom:0.3rem;flex-wrap:wrap;}' +
+      '.agora-qa-votes{background:#0284c7;color:#fff;padding:0.12rem 0.5rem;border-radius:999px;font-weight:700;}' +
+      '.agora-qa-status{padding:0.12rem 0.45rem;border-radius:4px;font-weight:700;text-transform:uppercase;font-size:0.85em;background:#eab308;color:#0f172a;}' +
+      '.agora-qa-status.answered{background:#22c55e;}' +
+      '.agora-qa-status.dismissed{background:#64748b;color:#f8fafc;}';
+    document.head.appendChild(style);
+  }
+
   var AgoraRevealPlugin = {
     id: 'audience',
     init: function(deck) {
@@ -1607,6 +1701,110 @@ export function renderAgoraRevealPluginJs(): string {
       var role = getQueryParam('role') || (token ? 'presenter' : 'projection');
 
       if (!sessionId) return;
+
+      injectAgoraSlideStylesOnce();
+      var sessionState = { activePolls: [], questions: [] };
+
+      function renderPollInto(container, poll) {
+        if (!poll) {
+          container.innerHTML = '<div class="agora-slide-poll"><span style="color:#94a3b8;">No poll configured for this slide yet.</span></div>';
+          return;
+        }
+        var typeLabels = {
+          'single-choice': 'Single Choice',
+          'single': 'Single Choice',
+          'multiple-choice': 'Multiple Choice',
+          'multiple': 'Multiple Choice',
+          'binary': 'Yes / No',
+          'rating': 'Rating Scale'
+        };
+        var typeLabel = typeLabels[poll.type] || 'Live Poll';
+        var total = typeof poll.totalResponses === 'number' ? poll.totalResponses : 0;
+        var counts = poll.countsByOptionId || {};
+        var avgHtml = '';
+        if (poll.resultsRevealed && poll.type === 'rating' && typeof poll.averageRating === 'number') {
+          var maxScale = (poll.ratingScale && poll.ratingScale.max) || (poll.options && poll.options.length) || 5;
+          avgHtml = '<div class="agora-avg-pill">Average Rating: &#9733; ' + escHtml(poll.averageRating) + ' / ' + escHtml(maxScale) + '</div>';
+        }
+        var opts = Array.isArray(poll.options) ? poll.options : [];
+        var denom = Math.max(1, total);
+        var optsHtml = opts.map(function(opt) {
+          var label = escHtml(opt.label || opt.text || opt.id);
+          if (!poll.resultsRevealed) {
+            return '<div class="agora-poll-opt"><div class="agora-poll-opt-row"><span>' + label + '</span></div></div>';
+          }
+          var count = counts[opt.id] || 0;
+          var pct = total > 0 ? Math.round((count / denom) * 100) : 0;
+          return '<div class="agora-poll-opt">' +
+            '<div class="agora-poll-opt-row"><span>' + label + '</span><span>' + count + ' (' + pct + '%)</span></div>' +
+            '<div class="agora-bar-track"><div class="agora-bar-fill" style="width:' + pct + '%;"></div></div>' +
+          '</div>';
+        }).join('');
+        var footerNote = poll.resultsRevealed
+          ? ('Total votes: ' + total)
+          : ('Voting ' + escHtml(poll.status || 'open') + ' on your phone &middot; results hidden until revealed');
+        container.innerHTML = '<div class="agora-slide-poll">' +
+          '<div class="agora-poll-head"><strong>' + escHtml(poll.question) + '</strong><span class="agora-poll-badge">' + escHtml(typeLabel) + '</span></div>' +
+          avgHtml +
+          '<div class="agora-poll-opts">' + optsHtml + '</div>' +
+          '<div style="margin-top:0.55rem;color:#94a3b8;font-size:0.85em;">' + footerNote + '</div>' +
+        '</div>';
+      }
+
+      function renderQaInto(container, questions) {
+        var visible = (questions || []).filter(function(q) { return q.status !== 'dismissed'; });
+        visible.sort(function(a, b) { return (b.upvotes || 0) - (a.upvotes || 0); });
+        var cards = visible.length === 0
+          ? '<p style="color:#94a3b8;margin:0.5rem 0 0 0;">No audience questions submitted yet.</p>'
+          : visible.slice(0, 8).map(function(q) {
+              return '<div class="agora-qa-card">' +
+                '<div class="agora-qa-meta">' +
+                  '<span class="agora-qa-votes">&#9650; ' + (q.upvotes || 0) + '</span>' +
+                  '<span class="agora-qa-status ' + escHtml(q.status) + '">' + escHtml(q.status) + '</span>' +
+                  '<span>' + escHtml(q.participantName || 'Anonymous') + '</span>' +
+                  '<span>&bull; ' + escHtml(q.slideId) + '</span>' +
+                '</div>' +
+                '<div style="font-weight:600;color:#f8fafc;">' + escHtml(q.content) + '</div>' +
+              '</div>';
+            }).join('');
+        container.innerHTML = '<div class="agora-slide-qa">' +
+          '<div class="agora-poll-head"><strong>Live Audience Q&amp;A</strong><span class="agora-poll-badge">' + visible.length + ' questions</span></div>' +
+          '<div class="agora-qa-list">' + cards + '</div>' +
+        '</div>';
+      }
+
+      function renderCurrentSlideComponents() {
+        var currentSlide = deck.getCurrentSlide ? deck.getCurrentSlide() : null;
+        if (!currentSlide) return;
+        var indices = deck.getIndices ? deck.getIndices(currentSlide) : { h: 0, v: 0 };
+        var slideId = getSlideId(currentSlide, indices.h || 0, indices.v || 0);
+        var pollEl = currentSlide.getAttribute('data-component') === 'audience-poll'
+          ? currentSlide
+          : currentSlide.querySelector('[data-component="audience-poll"]');
+        if (pollEl) {
+          var poll = (sessionState.activePolls || []).find(function(p) { return p.slideId === slideId; }) || null;
+          renderPollInto(pollEl, poll);
+        }
+        var qaEl = currentSlide.getAttribute('data-component') === 'audience-qa'
+          ? currentSlide
+          : currentSlide.querySelector('[data-component="audience-qa"]');
+        if (qaEl) {
+          renderQaInto(qaEl, sessionState.questions || []);
+        }
+      }
+
+      function refreshSessionState() {
+        var fetchOpts = token ? { headers: { Authorization: 'Bearer ' + token } } : undefined;
+        fetch('/api/v1/sessions/' + encodeURIComponent(sessionId), fetchOpts)
+          .then(function(r) { return r.ok ? r.json() : null; })
+          .then(function(data) {
+            if (!data) return;
+            sessionState.activePolls = Array.isArray(data.activePolls) ? data.activePolls : [];
+            sessionState.questions = Array.isArray(data.questions) ? data.questions : [];
+            renderCurrentSlideComponents();
+          })
+          .catch(function() {});
+      }
 
       var protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       var wsUrl = protocol + '//' + window.location.host + '/api/v1/sessions/' + encodeURIComponent(sessionId) + '/ws';
@@ -1625,6 +1823,8 @@ export function renderAgoraRevealPluginJs(): string {
                 if (typeof p.horizontalIndex === 'number') {
                   deck.slide(p.horizontalIndex, p.verticalIndex || 0);
                 }
+              } else if (event.type && (event.type.indexOf('poll.') === 0 || event.type.indexOf('question.') === 0)) {
+                refreshSessionState();
               }
             } catch (_) {}
           };
@@ -1634,9 +1834,15 @@ export function renderAgoraRevealPluginJs(): string {
         } catch (_) {}
       }
       connect();
+      refreshSessionState();
+
+      deck.on('ready', function() {
+        renderCurrentSlideComponents();
+      });
 
       // Speaker slide navigation hook
       deck.on('slidechanged', function(ev) {
+        renderCurrentSlideComponents();
         var h = ev.indexh;
         var v = ev.indexv || 0;
         var slideId = getSlideId(ev.currentSlide, h, v);
