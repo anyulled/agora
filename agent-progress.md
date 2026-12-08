@@ -1,5 +1,18 @@
 # Agora Engineering Progress Log
 
+## Session 044 RevealMermaid, QR Code, On-Slide Polls & Web-Shell Fixes — 2026-12-08
+- **Reveal.js Mermaid & 2D Navigation (`packages/domain/src/deck-editor.ts`, `apps/worker/src/editor-shell.ts`, `packages/domain/src/__tests__/domain.test.ts`)**:
+  - Wired `reveal.js-mermaid-plugin@11.15.0` (`RevealMermaid`) and responsive SVG sizing into `compileDeckToRevealHtml` and `buildPreviewHtml` for C4 Context/Container/Component diagrams.
+  - Implemented built-in horizontal-to-vertical-0 reset (`Reveal.slide(ev.indexh, 0)`) on horizontal slide navigation while preserving direct `#/h/v` and Studio grid jumps.
+- **Web Shells & On-Slide Components (`apps/worker/src/web-shells.ts`)**:
+  - Added session fetch + `[data-component="audience-poll"]` / `[data-component="audience-qa"]` rendering and WebSocket refresh inside `renderAgoraRevealPluginJs()`.
+  - Updated Audience Companion `renderWordClouds()` to show word clouds across all revealed slides (`revealedSlideIds`), sorted with the current slide first.
+  - Fixed `/admin` **Start Live Session** UX (dynamic `getActiveAdminToken()`, loading indicator, `scrollIntoView` for banners/errors) and applied rounded button styling to `a.btn-primary` / `a.btn-outline`.
+- **Presenter Console & Scannable QR Codes (`apps/worker/src/index.ts`, `apps/worker/package.json`, `pnpm-lock.yaml`, `tests/integration/worker-api.test.ts`)**:
+  - Fixed unescaped `\n` sequences in Presenter Console `<script>` template literals and added `node:vm` syntax regression checks.
+  - Added `qrcode` dependency to generate real scannable QR SVGs encoding `/audience/:sessionId` (and upgrade legacy `Agora QR:` stubs on DO hydration).
+- Verification: `pnpm run format && ./init.sh && pnpm run verify`.
+
 ## Session 043 Admin Cleanup & Legacy Dev Sandbox Removal — 2026-12-08
 - Removed the **Create Presentation (Manual)** form and dead handlers from `renderAdminPageShell` in `apps/worker/src/web-shells.ts` (keeping ZIP/HTML upload, GitHub sync, and **Edit in 2D Studio** on existing decks), and updated `/admin` HTML assertions in `tests/integration/worker-api.test.ts`.
 - Deleted the legacy Vite dev console (`local/index.html`, `local/main.js`, `local/polls.js`, `local/vite.config.js`) and `scripts/dev-local.mjs`.
