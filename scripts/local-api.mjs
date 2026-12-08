@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { WebSocketServer } from 'ws';
@@ -51,6 +52,21 @@ const server = createServer(async (incoming, outgoing) => {
     if (!requestUrl) {
       outgoing.writeHead(400, { 'Content-Type': 'application/json' });
       outgoing.end(JSON.stringify({ error: 'Invalid local request URL' }));
+      return;
+    }
+    if (
+      (incoming.method === 'GET' || incoming.method === 'HEAD') &&
+      requestUrl.pathname === '/assets/agora-hero.webp'
+    ) {
+      const hero = await readFile(
+        new URL('../apps/worker/public/assets/agora-hero.webp', import.meta.url),
+      );
+      outgoing.writeHead(200, {
+        'Content-Type': 'image/webp',
+        'Content-Length': hero.length,
+        'X-Content-Type-Options': 'nosniff',
+      });
+      outgoing.end(incoming.method === 'HEAD' ? undefined : hero);
       return;
     }
     const chunks = [];

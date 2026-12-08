@@ -21,186 +21,130 @@ export function serializeInlineJson(data: unknown): string {
  * Unified landing & audience join page where attendees can enter a session code,
  * scan a QR code, or navigate to /admin.
  */
-export function renderLandingPageShell(): string {
+export function renderLandingPageShell(adminLoginHref: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Agora — Interactive Presentations</title>
+    <meta name="description" content="Ask questions, react, and vote during live talks with Agora." />
     <style>
       :root {
         color-scheme: dark;
-        --color-bg: #090d16;
-        --color-surface: #131b2e;
-        --color-surface-hover: #1b2640;
-        --color-border: #23314d;
-        --color-text: #f8fafc;
-        --color-muted: #94a3b8;
-        --color-primary: #2563eb;
-        --color-primary-hover: #1d4ed8;
-        --color-accent: #8b5cf6;
-        --color-danger: #ef4444;
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        --ink: #f8fafc;
+        --muted: #aab8cf;
+        --base: #090d16;
+        --panel: #131b2e;
+        --line: #334361;
+        --blue: #2563eb;
+        font: 100%/1.5 system-ui, sans-serif;
       }
       * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        background: radial-gradient(circle at top, #162239 0%, #090d16 65%);
-        color: var(--color-text);
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        padding: 1.5rem 1rem;
+      body { margin: 0; background: var(--base); color: var(--ink); }
+      ::selection { background: #b7caff; color: #090d16; }
+      a { color: inherit; text-underline-offset: .2em; }
+      :focus-visible { outline: 3px solid #a9c5ff; outline-offset: 3px; }
+      .wrap { width: min(100% - 3rem, 74rem); margin-inline: auto; }
+      .site-header { border-bottom: 1px solid var(--line); }
+      .site-header .wrap, .site-footer .wrap {
+        display: flex; align-items: center; justify-content: space-between; gap: 1rem;
       }
-      .landing-container {
-        width: 100%;
-        max-width: 520px;
-        display: flex;
-        flex-direction: column;
-        gap: 1.5rem;
+      .site-header .wrap { min-height: 4.75rem; }
+      .brand { display: inline-flex; align-items: center; gap: .65rem; font-size: 1.4rem; font-weight: 780; }
+      .brand-mark { width: 1.6rem; height: 1.6rem; border: 5px solid #9db8ff; border-radius: 50%; border-bottom-color: #537af5; }
+      .admin { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .9rem; border: 1px solid #617294; border-radius: .55rem; text-decoration: none; font-weight: 650; }
+      .admin:hover { background: var(--panel); }
+      .hero {
+        display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .91fr);
+        align-items: center; gap: clamp(2rem, 6vw, 6rem); padding-block: clamp(3rem, 7vw, 6.25rem);
       }
-      header {
-        text-align: center;
+      h1 { margin: 0; font-size: clamp(2.65rem, 6vw, 5.5rem); line-height: .99; letter-spacing: -.04em; font-weight: 790; text-wrap: balance; }
+      h1 span { color: #a9c0ff; }
+      .intro { margin: 1.4rem 0 2rem; max-width: 39ch; color: var(--muted); font-size: clamp(1.05rem, 2vw, 1.2rem); }
+      .join { border-top: 1px solid var(--line); padding-top: 1.35rem; }
+      .join h2 { margin: 0 0 .65rem; font-size: 1.2rem; }
+      label { display: block; margin-bottom: .35rem; font-size: .9rem; }
+      .form-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; }
+      input, button { min-height: 3rem; padding: .65rem .85rem; border-radius: .55rem; font: inherit; }
+      input { width: 100%; color: var(--ink); background: var(--panel); border: 1px solid #66789c; caret-color: #a9c0ff; }
+      input::placeholder { color: var(--muted); }
+      button { color: white; background: var(--blue); border: 1px solid transparent; font-weight: 700; cursor: pointer; }
+      button:hover { background: #1d4ed8; }
+      .hint, .error-banner { margin: .55rem 0 0; font-size: .9rem; }
+      .hint { color: var(--muted); }
+      .error-banner { color: #ffb4ba; }
+      .hero-image {
+        display: block; width: 100%; height: auto; aspect-ratio: 4 / 3;
+        object-fit: cover; border-radius: 1rem; background: var(--panel);
       }
-      .brand-title {
-        font-size: clamp(2rem, 5vw, 2.75rem);
-        margin: 0;
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
+      .participate { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1fr); gap: clamp(1.5rem, 7vw, 6rem); border-top: 1px solid var(--line); padding-block: clamp(2.5rem, 6vw, 4.5rem); }
+      .participate h2 { margin: 0; font-size: clamp(2rem, 4vw, 3.45rem); letter-spacing: -.035em; line-height: 1.04; text-wrap: balance; }
+      .participate dl { margin: 0; }
+      .participate dl > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .8rem; padding: 1rem 0; border-bottom: 1px solid var(--line); }
+      .participate dl > div:first-child { padding-top: .2rem; }
+      .participate dt { color: #a9c0ff; font-weight: 700; }
+      .participate dd { margin: 0; color: var(--muted); }
+      .site-footer a { display: inline-flex; align-items: center; min-height: 44px; }
+      .site-footer { border-top: 1px solid var(--line); color: var(--muted); padding-block: 1.2rem; }
+      @media (max-width: 53rem) {
+        .hero, .participate { grid-template-columns: minmax(0, 1fr); }
+        .hero { gap: 2rem; }
+        h1 { max-width: 14ch; }
       }
-      .brand-subtitle {
-        color: var(--color-muted);
-        margin: 0.5rem 0 0;
-        font-size: 1.05rem;
-      }
-      .card {
-        background: var(--color-surface);
-        border: 1px solid var(--color-border);
-        border-radius: 16px;
-        padding: 1.75rem;
-        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
-      }
-      h2 {
-        margin: 0 0 1rem;
-        font-size: 1.25rem;
-      }
-      label {
-        display: block;
-        font-size: 0.9rem;
-        font-weight: 600;
-        color: var(--color-text);
-        margin-bottom: 0.4rem;
-      }
-      input[type="text"] {
-        width: 100%;
-        min-height: 44px;
-        padding: 0.75rem 1rem;
-        background: #090d16;
-        border: 1px solid var(--color-border);
-        border-radius: 10px;
-        color: var(--color-text);
-        font-size: 1rem;
-        margin-bottom: 1rem;
-      }
-      input[type="text"]:focus-visible,
-      button:focus-visible,
-      a:focus-visible {
-        outline: 2px solid #60a5fa;
-        outline-offset: 2px;
-      }
-      button, .btn-link {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 100%;
-        min-height: 44px;
-        padding: 0.75rem 1.25rem;
-        border-radius: 10px;
-        font-size: 1rem;
-        font-weight: 600;
-        cursor: pointer;
-        text-decoration: none;
-        border: 1px solid transparent;
-        transition: background 0.15s ease-in-out;
-      }
-      .btn-primary {
-        background: var(--color-primary);
-        color: #ffffff;
-      }
-      .btn-primary:hover {
-        background: var(--color-primary-hover);
-      }
-      .btn-outline {
-        background: transparent;
-        border-color: var(--color-border);
-        color: var(--color-text);
-      }
-      .btn-outline:hover {
-        background: var(--color-surface-hover);
-      }
-      .hint-box {
-        margin-top: 1rem;
-        padding: 0.85rem 1rem;
-        background: rgba(15, 23, 42, 0.6);
-        border-radius: 10px;
-        border: 1px solid rgba(35, 49, 77, 0.6);
-        color: var(--color-muted);
-        font-size: 0.875rem;
-        line-height: 1.4;
-      }
-      .error-banner {
-        margin-top: 0.75rem;
-        padding: 0.75rem;
-        border-radius: 8px;
-        background: rgba(239, 68, 68, 0.2);
-        border: 1px solid rgba(239, 68, 68, 0.4);
-        color: #fca5a5;
-        font-size: 0.875rem;
+      @media (max-width: 25rem) {
+        .wrap { width: calc(100% - 2rem); }
+        .form-row { grid-template-columns: minmax(0, 1fr); }
+        .participate dl > div { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
       }
     </style>
   </head>
   <body>
-    <main class="landing-container">
-      <header>
-        <h1 class="brand-title">Agora</h1>
-        <p class="brand-subtitle">Interactive Conference Presentation Platform</p>
-      </header>
-
-      <section class="card" aria-labelledby="join-heading">
-        <h2 id="join-heading">Join a Live Session</h2>
-        <form id="join-form">
-          <label for="session-code-input">Session Code or Join Link</label>
-          <input
-            id="session-code-input"
-            type="text"
-            name="sessionCode"
-            placeholder="e.g. sess-1234 or paste audience link"
-            required
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <button type="submit" class="btn-primary" id="btn-join-session">Join Session</button>
-        </form>
-        <div id="join-error" class="error-banner" role="alert" aria-live="polite" hidden></div>
-        <div class="hint-box">
-          Scan the QR code displayed on the main presentation projector with your device camera to join instantly.
+    <header class="site-header">
+      <div class="wrap">
+        <span class="brand"><span class="brand-mark" aria-hidden="true"></span>Agora</span>
+        <a class="admin" href="${escapeHtml(adminLoginHref)}">Admin login</a>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="hero">
+        <div>
+          <h1>Be part of <span>the talk.</span></h1>
+          <p class="intro">Ask questions, send reactions, and vote from your phone while the talk happens on stage.</p>
+          <section class="join" aria-labelledby="join-heading">
+            <h2 id="join-heading">Join a Live Session</h2>
+            <form id="join-form">
+              <label for="session-code-input">Session code or join link</label>
+              <div class="form-row">
+                <input id="session-code-input" type="text" name="sessionCode" placeholder="e.g. sess-1234" required autocomplete="off" spellcheck="false" aria-describedby="join-hint" />
+                <button type="submit" id="btn-join-session">Join session</button>
+              </div>
+            </form>
+            <p id="join-error" class="error-banner" role="alert" hidden></p>
+            <p id="join-hint" class="hint">You can also scan the QR code on the projector. No account needed.</p>
+          </section>
         </div>
-      </section>
-
-      <section class="card" aria-labelledby="admin-portal-heading">
-        <h2 id="admin-portal-heading">Presenter &amp; Admin Portal</h2>
-        <p style="color: var(--color-muted); font-size: 0.95rem; margin: 0 0 1rem; line-height: 1.4;">
-          Create decks, manage slide metadata, and launch live conference sessions.
-        </p>
-        <a href="/admin" class="btn-link btn-outline">Open Admin Dashboard &rarr;</a>
+        <img
+          class="hero-image"
+          src="/assets/agora-hero.webp"
+          width="1200"
+          height="900"
+          fetchpriority="high"
+          alt="An audience watches a conference speaker while one attendee holds a phone."
+        />
+      </div>
+      <section class="participate" aria-labelledby="participate-heading">
+        <h2 id="participate-heading">Take part from your seat.</h2>
+        <dl>
+          <div><dt>Ask</dt><dd>Send a question tied to the slide that prompted it.</dd></div>
+          <div><dt>React</dt><dd>Let the speaker know what’s landing with a quick reaction.</dd></div>
+          <div><dt>Vote</dt><dd>Choose an answer when the presenter opens a live poll.</dd></div>
+        </dl>
       </section>
     </main>
+    <footer class="site-footer">
+      <div class="wrap"><span>Agora</span><a href="${escapeHtml(adminLoginHref)}">Admin login</a></div>
+    </footer>
 
     <script>
       const form = document.getElementById('join-form');
