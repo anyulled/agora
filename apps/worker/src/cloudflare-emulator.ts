@@ -2,6 +2,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
+import { LIVE_SESSION_SCHEMA } from './session-schema';
 
 export class LocalD1PreparedStatement {
   private db: DatabaseSync;
@@ -67,6 +68,13 @@ export class LocalD1Database {
     if (fs.existsSync(resolvedSchemaPath)) {
       const schema = fs.readFileSync(resolvedSchemaPath, 'utf8');
       this.db.exec(schema);
+      const slideColumns = this.db.prepare('PRAGMA table_info(slides)').all();
+      if (
+        slideColumns.length > 0 &&
+        !slideColumns.some((column) => column.name === 'interaction_json')
+      ) {
+        this.db.exec('ALTER TABLE slides ADD COLUMN interaction_json TEXT');
+      }
       const columns = this.db.prepare('PRAGMA table_info(presentations)').all();
       if (columns.length > 0) {
         if (!columns.some((column) => column.name === 'slug')) {
@@ -452,11 +460,7 @@ export class LocalDurableObjectNamespace {
 
     const db = new DatabaseSync(dbPath);
     db.exec('PRAGMA foreign_keys = ON;');
-    const schemaPath = path.resolve(process.cwd(), 'infrastructure/cloudflare/schema.sql');
-    if (fs.existsSync(schemaPath)) {
-      const schema = fs.readFileSync(schemaPath, 'utf8');
-      db.exec(schema);
-    }
+    db.exec(LIVE_SESSION_SCHEMA);
 
     this.dbs.set(strId, db);
     const state = new LocalDurableObjectState({ toString: () => strId, name }, db);

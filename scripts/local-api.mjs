@@ -136,7 +136,9 @@ server.on('upgrade', async (incoming, socket, head) => {
       return;
     }
     sockets.handleUpgrade(incoming, socket, head, (client) => {
-      app.getCoordinator(sessionId).handleConnection(client, origin, url.searchParams.get('token'));
+      app
+        .getCoordinator(sessionId)
+        .handleConnection(client, origin, url.searchParams.get('token'), env);
     });
   } catch {
     rejectUpgrade(socket, 400);

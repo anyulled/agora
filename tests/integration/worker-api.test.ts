@@ -18,7 +18,11 @@ import type {
 } from '@agora/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AudienceAppController } from '../../apps/audience/src/index';
-import worker, { createAgoraWorkerApp } from '../../apps/worker/src/index';
+import worker, {
+  type WorkerEnv,
+  SessionDurableObject,
+  createAgoraWorkerApp,
+} from '../../apps/worker/src/index';
 import { createLocalCloudflareEnv } from '../../apps/worker/src/cloudflare-emulator';
 import { parseGitHubUrl } from '../../apps/worker/src/zip-parser';
 
@@ -65,6 +69,57 @@ describe('Worker HTTP API Integration Tests', () => {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${adminSecret}`,
   };
+
+  it('routes live requests to the same named object and restores sessions after restart', async () => {
+    const local = createLocalCloudflareEnv({ adminToken: adminSecret });
+    const objects = new Map<string, SessionDurableObject>();
+    const env: WorkerEnv = {
+      ...local,
+      SESSION_COORDINATOR: {
+        getByName(id) {
+          let object = objects.get(id);
+          if (!object) {
+            const state = local.SESSION_COORDINATOR.getState(
+              local.SESSION_COORDINATOR.idFromName(id),
+            );
+            object = new SessionDurableObject(state, env);
+            objects.set(id, object);
+          }
+          return object;
+        },
+      },
+    };
+    const send = (origin: string, route: string, options?: RequestInit) =>
+      worker.fetch(new Request(new URL(route, origin), options), env);
+    const adminOrigin = 'https://admin.agora.test';
+    const publicOrigin = 'https://agora.test';
+    const decks = '/api/v1/presentations';
+    const deck = await send(adminOrigin, decks, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ title: 'Durable session test' }),
+    });
+    expect(deck.status).toBe(201);
+    const { id } = (await deck.json()) as Presentation;
+    const start = await send(adminOrigin, `${decks}/${id}/sessions`, {
+      method: 'POST',
+      headers: adminHeaders,
+    });
+    expect(start.status).toBe(201);
+    const session = (await start.json()) as PresentationSession & { presenterToken: string };
+    expect([...objects.keys()]).toEqual([session.id]);
+    objects.clear();
+
+    const stage = await send(
+      publicOrigin,
+      `/projector/${session.id}?token=${session.presenterToken}`,
+    );
+    expect(stage.status).toBe(200);
+    const state = await send(publicOrigin, `/api/v1/sessions/${session.id}`);
+    expect(state.status).toBe(200);
+    expect(await state.json()).toMatchObject({ session: { id: session.id, status: 'live' } });
+    expect([...objects.keys()]).toEqual([session.id]);
+  });
 
   it('updates, serves and clears public deck slugs without revising the deck', async () => {
     const env = createLocalCloudflareEnv({ adminToken: adminSecret });
