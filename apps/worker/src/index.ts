@@ -2704,7 +2704,13 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
     // GET / - Unified landing & audience join page
     if (method === 'GET' && path === '/') {
-      return htmlResponse(renderLandingPageShell());
+      const local = reqHostname === 'localhost' || reqHostname === '127.0.0.1';
+      const loginHref = adminHostname
+        ? `${adminOrigin}/admin`
+        : local
+          ? '/admin'
+          : 'https://admin.agora-room.dev/admin';
+      return htmlResponse(renderLandingPageShell(loginHref));
     }
 
     // GET /admin - Admin presentation management dashboard

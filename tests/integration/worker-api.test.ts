@@ -602,7 +602,10 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(landingHtml).toContain('Agora — Interactive Presentations');
     expect(landingHtml).toContain('Join a Live Session');
     expect(landingHtml).toContain('id="session-code-input"');
-    expect(landingHtml).toContain('href="/admin"');
+    expect(landingHtml).toContain('href="https://admin.agora-room.dev/admin">Admin login');
+    expect(landingHtml).toContain('Ask questions, send reactions, and vote');
+    const localHome = await app.fetch(new Request('http://localhost:8787/'));
+    expect(await localHome.text()).toContain('href="/admin">Admin login');
 
     // 2. GET /admin - Admin presentation management dashboard
     const adminRes = await app.fetch(new Request('https://api.agora.test/admin'));
@@ -3721,6 +3724,7 @@ describe('Worker HTTP API Integration Tests', () => {
     // Public landing page on agora-room.dev remains open without Access JWT
     const pubHome = await accessApp.fetch(new Request('https://agora-room.dev/'), accessEnv);
     expect(pubHome.status).toBe(200);
+    expect(await pubHome.text()).toContain('href="https://admin.agora-room.dev/admin">Admin login');
 
     // 2. Reject missing/invalid JWT and reject default dev token in Cloudflare Access mode
     const unauthAdmin = await accessApp.fetch(
