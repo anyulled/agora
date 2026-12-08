@@ -2,6 +2,8 @@
 
 ## Verified Now
 
+- Worker `4e848def-78d6-4113-b4a0-3941edf56094` serves an HTML 404 for missing audience sessions. Verify with `curl -i https://agora-room.dev/audience/cling-to-chaos-javacro`. The session API still returns a JSON 404.
+
 - Production Worker `9725571a-17ff-42f7-8d1f-9b05861a0d56` serves the new landing page and hero on `agora-room.dev`.
 - Both drafts open on production with their original revisions and a combined 96 slides. All 91 R2 objects match their source checksums.
 - The production slugs `/p/disenando-bizum` and `/p/why-we-cling-to-chaos` return HTTP 200 and match the original deck responses byte-for-byte.

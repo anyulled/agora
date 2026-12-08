@@ -853,3 +853,7 @@
 
 ### Session 050 — 2026-12-08T18:33:00Z
 - Set the two production presentation slugs to `disenando-bizum` and `why-we-cling-to-chaos`. Both URLs returned HTTP 200 after redirecting to their index pages, and each response matched its original deck URL byte-for-byte. The startup baseline passed all 238 tests.
+
+### Audience 404 deployment — 2026-12-08T19:06:47Z
+- Deployed Worker version `4e848def-78d6-4113-b4a0-3941edf56094` from the last production source plus the audience 404 fix.
+- Verified `/audience/cling-to-chaos-javacro` returns HTTP 404 HTML with the missing-session heading and join link. The join form returned HTTP 200 and the session API returned HTTP 404 JSON. Worker integration and E2E tests passed.

@@ -903,6 +903,49 @@ export function renderAdminPageShell(options?: AdminPageShellOptions): string {
  * Mobile audience companion page (connecting to WebSocket /api/v1/sessions/:id/ws
  * with attendee reactions, questions, and polls).
  */
+export function renderAudienceSessionNotFoundPage(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Session not found | Agora</title>
+    <style>
+      body {
+        margin: 0;
+        background: #090d16;
+        color: #f8fafc;
+        color-scheme: dark;
+        font: 1rem/1.6 system-ui, sans-serif;
+      }
+      main { max-width: 34rem; margin-inline: auto; padding: clamp(2rem, 12vh, 7rem) 1.5rem; }
+      h1 { margin: 0; font-size: clamp(2rem, 6vw, 3rem); line-height: 1.1; }
+      p { margin: 1rem 0 1.5rem; color: #aab8cf; }
+      a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding-inline: 1rem;
+        border-radius: .55rem;
+        background: #2563eb;
+        color: white;
+        font-weight: 700;
+        text-underline-offset: .2em;
+      }
+      a:hover { background: #1d4ed8; }
+      a:focus-visible { outline: 3px solid #a9c5ff; outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Session not found</h1>
+      <p>Check your session code or scan the QR code shown by the presenter.</p>
+      <a href="/">Join a live session</a>
+    </main>
+  </body>
+</html>`;
+}
+
 export function renderAudiencePageShell(sessionId: string): string {
   const safeSessionId = serializeInlineJson(sessionId);
   return `<!DOCTYPE html>

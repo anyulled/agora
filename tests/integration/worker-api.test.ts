@@ -672,6 +672,16 @@ describe('Worker HTTP API Integration Tests', () => {
       new Request('https://api.agora.test/audience/missing-session-xyz'),
     );
     expect(notFoundRes.status).toBe(404);
+    expect(notFoundRes.headers.get('Content-Type')).toContain('text/html');
+    const notFoundHtml = await notFoundRes.text();
+    expect(notFoundHtml).toContain('<h1>Session not found</h1>');
+    expect(notFoundHtml).toContain('<a href="/">Join a live session</a>');
+
+    const missingSessionApi = await app.fetch(
+      new Request('https://api.agora.test/api/v1/sessions/missing-session-xyz'),
+    );
+    expect(missingSessionApi.status).toBe(404);
+    expect(await missingSessionApi.json()).toEqual({ error: 'Session not found' });
 
     const testPresId = 'aud-deck-test';
     const testSessionId = 'aud-sess-test';
