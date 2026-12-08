@@ -810,3 +810,13 @@
 - Updated poll vote/OpenAPI schemas, the Cloudflare Workers & Pages onboarding link, and the generated OpenAPI document.
 - Verification: `./init.sh` and `pnpm run verify` passed; 15/15 test files and 203 tests passed, with all workspace builds and victory layers passing.
 - Remote PR checks have not rerun because these changes are local and not yet pushed.
+
+
+### Session 045 — 2026-12-08
+- **Goal**: Fix `/admin` Start Live Session token UX (automatic/transparent on localhost dev, `sessionStorage` persistence & `Bearer ` normalization) and persist `/audience` `#attendee-name` in `localStorage`.
+- **Changes**:
+  - `apps/worker/src/index.ts`: Strip optional `Bearer ` prefix on `x-admin-token` in `authorizeAdmin`; pass `localDevToken` to `renderAdminPageShell` only on `localhost`/`127.0.0.1` when using the default dev secret.
+  - `apps/worker/src/web-shells.ts`: Persist admin token in `sessionStorage` (`agora-admin-token`), normalize `Bearer ` prefix, auto-enable local dev token on localhost; persist/restore `#attendee-name` in `localStorage` (`agora-attendee-name`) and restore `participantToken` from `sessionStorage`.
+  - `tests/integration/worker-api.test.ts`: Added regression checks for audience name/token storage, script syntax, local dev auto-token, and ensuring custom-secret/production admin pages never leak `localDevToken`.
+- **Verification**:
+  - `pnpm run format && ./init.sh && pnpm run verify`: Run after edits to verify all checks pass.
