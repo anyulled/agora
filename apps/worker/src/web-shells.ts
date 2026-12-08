@@ -251,7 +251,8 @@ export function renderLandingPageShell(): string {
  * Route: GET /admin
  * Admin presentation management dashboard (creation, listing, live session launcher, and deletion).
  */
-export function renderAdminPageShell(): string {
+export function renderAdminPageShell(options?: { localDevToken?: string }): string {
+  const safeLocalDevToken = JSON.stringify(options?.localDevToken ?? '');
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -482,8 +483,8 @@ export function renderAdminPageShell(): string {
 
       <section class="card" aria-labelledby="token-heading">
         <h2 id="token-heading">Admin Authentication</h2>
-        <p style="color: var(--color-muted); font-size: 0.9rem; margin-top: 0;">
-          Tokens are kept in memory only and never stored in browser storage.
+        <p id="token-help-text" style="color: var(--color-muted); font-size: 0.9rem; margin-top: 0;">
+          Admin tokens are kept for this browser tab session (sessionStorage) only.
         </p>
         <div style="display: flex; gap: 0.5rem; align-items: flex-end; flex-wrap: wrap;">
           <div style="flex: 1; min-width: 240px;">
@@ -554,22 +555,48 @@ export function renderAdminPageShell(): string {
 
     <script>
       const tokenInput = document.getElementById('admin-token');
+      const tokenHelpText = document.getElementById('token-help-text');
       const saveTokenBtn = document.getElementById('btn-save-token');
       const statusDiv = document.getElementById('status-container');
       const sessionBanner = document.getElementById('session-launched-container');
       const presList = document.getElementById('presentations-list');
+      const localDevToken = ${safeLocalDevToken};
 
-      let adminToken = new URLSearchParams(window.location.search).get('token') || '';
+      function normalizeAdminToken(raw) {
+        const trimmed = (raw || '').trim();
+        return /^Bearer\\s+/i.test(trimmed) ? trimmed.replace(/^Bearer\\s+/i, '').trim() : trimmed;
+      }
+
+      let storedToken = '';
+      try {
+        storedToken = normalizeAdminToken(sessionStorage.getItem('agora-admin-token') || '');
+      } catch {}
+
+      const queryToken = normalizeAdminToken(new URLSearchParams(window.location.search).get('token') || '');
+      let adminToken = queryToken || storedToken || localDevToken || '';
       if (adminToken) {
         tokenInput.value = adminToken;
+        try {
+          sessionStorage.setItem('agora-admin-token', adminToken);
+        } catch {}
+      }
+      if (localDevToken && !queryToken && !storedToken && tokenHelpText) {
+        tokenHelpText.textContent = 'Local development admin session is active automatically. Enter a custom token below to override.';
       }
 
       function getActiveAdminToken() {
-        return (tokenInput.value || '').trim() || adminToken;
+        return normalizeAdminToken(tokenInput.value) || adminToken;
       }
 
       tokenInput.addEventListener('input', () => {
-        adminToken = (tokenInput.value || '').trim();
+        adminToken = normalizeAdminToken(tokenInput.value);
+        try {
+          if (adminToken) {
+            sessionStorage.setItem('agora-admin-token', adminToken);
+          } else {
+            sessionStorage.removeItem('agora-admin-token');
+          }
+        } catch {}
       });
 
       function setStatus(msg, isError = false) {
@@ -583,8 +610,16 @@ export function renderAdminPageShell(): string {
       }
 
       saveTokenBtn.addEventListener('click', () => {
-        adminToken = (tokenInput.value || '').trim();
-        setStatus(adminToken ? 'Admin token applied to session memory.' : 'Token cleared.');
+        adminToken = normalizeAdminToken(tokenInput.value);
+        tokenInput.value = adminToken;
+        try {
+          if (adminToken) {
+            sessionStorage.setItem('agora-admin-token', adminToken);
+          } else {
+            sessionStorage.removeItem('agora-admin-token');
+          }
+        } catch {}
+        setStatus(adminToken ? 'Admin token applied to session.' : 'Token cleared.');
         loadPresentations();
       });
 
@@ -1256,6 +1291,9 @@ export function renderAudiencePageShell(sessionId: string): string {
     <script>
       const sessionId = ${safeSessionId};
       let participantToken = '';
+      try {
+        participantToken = sessionStorage.getItem('agora-participant-token-' + sessionId) || '';
+      } catch {}
       let currentSlideId = '';
       let ws = null;
       let retryCount = 0;
@@ -1598,10 +1636,36 @@ export function renderAudiencePageShell(sessionId: string): string {
         }
       });
 
+      // Restore & persist attendee display name in localStorage
+      const attendeeNameInput = document.getElementById('attendee-name');
+      try {
+        const savedAttendeeName = localStorage.getItem('agora-attendee-name');
+        if (savedAttendeeName && !attendeeNameInput.value) {
+          attendeeNameInput.value = savedAttendeeName;
+        }
+      } catch {}
+      attendeeNameInput.addEventListener('input', () => {
+        try {
+          const val = attendeeNameInput.value.trim();
+          if (val) {
+            localStorage.setItem('agora-attendee-name', val);
+          } else {
+            localStorage.removeItem('agora-attendee-name');
+          }
+        } catch {}
+      });
+
       // Handle Join
       document.getElementById('attendee-join-form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const displayName = document.getElementById('attendee-name').value.trim();
+        const displayName = attendeeNameInput.value.trim();
+        try {
+          if (displayName) {
+            localStorage.setItem('agora-attendee-name', displayName);
+          } else {
+            localStorage.removeItem('agora-attendee-name');
+          }
+        } catch {}
         try {
           const participant = await api('/sessions/' + encodeURIComponent(sessionId) + '/join', {
             method: 'POST',

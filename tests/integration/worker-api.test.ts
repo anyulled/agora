@@ -3615,5 +3615,29 @@ describe('Worker HTTP API Integration Tests', () => {
       .fetch(new Request(`https://api.agora.test/audience/${sess.id}`))
       .then((r) => r.text());
     expect(audHtml).toContain('renderWordClouds(data.activeWordClouds || [], revealedIds, slides)');
+    expect(audHtml).toContain("localStorage.getItem('agora-attendee-name')");
+    expect(audHtml).toContain("sessionStorage.getItem('agora-participant-token-' + sessionId)");
+    const audScriptStart = audHtml.indexOf('<script>');
+    const audScriptEnd = audHtml.indexOf('</script>', audScriptStart + 8);
+    expect(() => new vm.Script(audHtml.slice(audScriptStart + 8, audScriptEnd))).not.toThrow();
+
+    // Production/custom-secret admin page must NOT leak localDevToken
+    const prodAdminHtml = await app
+      .fetch(new Request('https://api.agora.test/admin'))
+      .then((r) => r.text());
+    expect(prodAdminHtml).toContain('const localDevToken = "";');
+    const prodAdminStart = prodAdminHtml.indexOf('<script>');
+    const prodAdminEnd = prodAdminHtml.indexOf('</script>', prodAdminStart + 8);
+    expect(
+      () => new vm.Script(prodAdminHtml.slice(prodAdminStart + 8, prodAdminEnd)),
+    ).not.toThrow();
+
+    // Localhost with default dev secret auto-enables transparent admin token
+    const devApp = createAgoraWorkerApp();
+    const devAdminHtml = await devApp
+      .fetch(new Request('http://127.0.0.1:8787/admin'))
+      .then((r) => r.text());
+    expect(devAdminHtml).toContain('const localDevToken = "agora-admin-secret-token";');
+    expect(devAdminHtml).toContain('normalizeAdminToken');
   });
 });

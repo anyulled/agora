@@ -1495,7 +1495,9 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     const customHeader = request.headers.get('x-admin-token');
     const token = authHeader?.startsWith('Bearer ')
       ? authHeader.slice(7).trim()
-      : customHeader?.trim();
+      : customHeader?.startsWith('Bearer ')
+        ? customHeader.slice(7).trim()
+        : customHeader?.trim();
 
     return token === adminSecret;
   }
@@ -1521,7 +1523,9 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     const customHeader = request.headers.get('x-participant-token');
     const token = authHeader?.startsWith('Bearer ')
       ? authHeader.slice(7).trim()
-      : customHeader?.trim();
+      : customHeader?.startsWith('Bearer ')
+        ? customHeader.slice(7).trim()
+        : customHeader?.trim();
 
     if (!token) return null;
     const participantId = store.participantTokens.get(token);
@@ -2626,7 +2630,12 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
     // GET /admin - Admin presentation management dashboard
     if (method === 'GET' && path === '/admin') {
-      return htmlResponse(renderAdminPageShell());
+      const isLocalDevHost =
+        (url.hostname === '127.0.0.1' || url.hostname === 'localhost') &&
+        adminSecret === 'agora-admin-secret-token';
+      return htmlResponse(
+        renderAdminPageShell(isLocalDevHost ? { localDevToken: adminSecret } : undefined),
+      );
     }
 
     // GET /admin/editor/:presentationId - Built-in 2D Reveal.js Studio
