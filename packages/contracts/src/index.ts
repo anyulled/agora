@@ -131,6 +131,7 @@ export interface PresentationRevisionStatus {
 
 export interface Presentation {
   id: string;
+  slug?: string;
   title: string;
   description?: string;
   eventName?: string;

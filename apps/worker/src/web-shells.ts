@@ -637,9 +637,14 @@ export function renderAdminPageShell(options?: AdminPageShellOptions): string {
               '</div>' +
               gitHubMeta +
               (p.description ? '<p style="margin: 0; color: var(--color-muted); font-size: 0.9rem;">' + p.description + '</p>' : '') +
+              '<form class="pres-actions slug-form" data-id="' + encodeURIComponent(p.id) + '">' +
+                '<label>Presentation slug (optional) <input name="slug" type="text" value="' + (p.slug || '') + '" maxlength="64" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="my-presentation" autocomplete="off" spellcheck="false" style="margin-bottom: 0;"></label>' +
+                '<button type="submit" class="btn-outline">Save slug</button>' +
+                '<span role="status" class="pres-meta"></span>' +
+              '</form>' +
               '<div class="pres-actions">' +
                 '<a href="/admin/editor/' + encodeURIComponent(p.id) + (!accessEmail && adminToken ? '?token=' + encodeURIComponent(adminToken) : '') + '" class="btn-primary" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">Edit in 2D Studio</a>' +
-                '<a href="' + publicOrigin + '/deck/' + encodeURIComponent(p.id) + '/index.html" target="_blank" rel="noopener" class="btn-outline" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">View Deck</a>' +
+                '<a href="' + publicOrigin + (p.slug ? '/p/' + encodeURIComponent(p.slug) : '/deck/' + encodeURIComponent(p.id) + '/index.html') + '" target="_blank" rel="noopener" class="btn-outline" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">View Deck</a>' +
                 gitHubSyncBtn +
                 '<button type="button" class="btn-primary btn-launch" data-id="' + p.id + '">Start Live Session</button>' +
                 '<button type="button" class="btn-danger btn-delete" data-id="' + p.id + '" data-title="' + (p.title || 'Untitled').replace(/"/g, '&quot;') + '">Delete</button>' +
@@ -654,6 +659,31 @@ export function renderAdminPageShell(options?: AdminPageShellOptions): string {
       }
 
       function attachPresActions() {
+        document.querySelectorAll('.slug-form').forEach((form) => {
+          form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const button = form.querySelector('button');
+            const status = form.querySelector('[role="status"]');
+            button.disabled = true;
+            status.textContent = 'Saving…';
+            try {
+              const slug = new FormData(form).get('slug');
+              const updated = await api('/presentations/' + form.dataset.id + '/slug', {
+                method: 'PATCH',
+                body: JSON.stringify({ slug: slug || null }),
+              });
+              const deckLink = form.nextElementSibling.querySelector('a[target="_blank"]');
+              deckLink.href = publicOrigin + (updated.slug
+                ? '/p/' + encodeURIComponent(updated.slug)
+                : '/deck/' + form.dataset.id + '/index.html');
+              status.textContent = updated.slug ? 'Slug saved.' : 'Slug cleared.';
+            } catch (error) {
+              status.textContent = error.message;
+            } finally {
+              button.disabled = false;
+            }
+          });
+        });
         document.querySelectorAll('.btn-launch').forEach((btn) => {
           btn.addEventListener('click', async () => {
             const id = btn.getAttribute('data-id');

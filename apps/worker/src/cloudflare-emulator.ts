@@ -67,6 +67,15 @@ export class LocalD1Database {
     if (fs.existsSync(resolvedSchemaPath)) {
       const schema = fs.readFileSync(resolvedSchemaPath, 'utf8');
       this.db.exec(schema);
+      const columns = this.db.prepare('PRAGMA table_info(presentations)').all();
+      if (columns.length > 0) {
+        if (!columns.some((column) => column.name === 'slug')) {
+          this.db.exec('ALTER TABLE presentations ADD COLUMN slug TEXT');
+        }
+        this.db.exec(
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_presentations_slug ON presentations(slug)',
+        );
+      }
     }
   }
 

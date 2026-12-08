@@ -6,6 +6,7 @@
 CREATE TABLE IF NOT EXISTS presentations (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
+  slug TEXT,
   description TEXT,
   event_name TEXT,
   revision TEXT NOT NULL,

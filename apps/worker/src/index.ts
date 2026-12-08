@@ -2325,9 +2325,15 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
     await db
       .prepare(
-        `INSERT OR REPLACE INTO presentations
+        `INSERT INTO presentations
          (id, title, description, event_name, revision, revision_hash, status, ending_slide_id, branding_json, github_repo_url, github_branch, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           title = excluded.title, description = excluded.description, event_name = excluded.event_name,
+           revision = excluded.revision, revision_hash = excluded.revision_hash, status = excluded.status,
+           ending_slide_id = excluded.ending_slide_id, branding_json = excluded.branding_json,
+           github_repo_url = excluded.github_repo_url, github_branch = excluded.github_branch,
+           updated_at = excluded.updated_at`,
       )
       .bind(
         presentation.id,
@@ -2442,16 +2448,19 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     id: string,
   ): Promise<Presentation | null> {
     const inMem = store.presentations.get(id);
-    if (inMem) return inMem;
-
     const db = asD1(env);
-    if (!db) return null;
+    if (!db) return inMem ?? null;
 
     const row = await db
       .prepare('SELECT * FROM presentations WHERE id = ?')
       .bind(id)
       .first<Record<string, unknown>>();
     if (!row) return null;
+    const slug = typeof row.slug === 'string' ? row.slug : undefined;
+    if (inMem && inMem.revision === row.revision) {
+      inMem.slug = slug;
+      return inMem;
+    }
 
     const slideRows = await db
       .prepare('SELECT * FROM slides WHERE presentation_id = ? ORDER BY slide_order ASC')
@@ -2473,6 +2482,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
     ) as PresentationBranding;
     const presentation: Presentation = {
       id: String(row.id),
+      slug,
       title: String(row.title),
       description: row.description ? String(row.description) : undefined,
       eventName: row.event_name ? String(row.event_name) : undefined,
@@ -2795,9 +2805,26 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
 
     // GET /deck/:presentationId/* - Serve Reveal.js presentation assets with plugin injection
     const deckMatch = path.match(/^\/deck\/([^/]+)(?:\/(.*))?$/);
-    if (method === 'GET' && deckMatch) {
-      const presentationId = deckMatch[1]!;
-      const rawSubpath = (deckMatch[2] || '').trim();
+    const slugDeckMatch = path.match(/^\/p\/([a-z0-9-]+)(?:\/(.*))?$/);
+    if (method === 'GET' && (deckMatch || slugDeckMatch)) {
+      let presentationId = deckMatch?.[1];
+      if (slugDeckMatch) {
+        const slug = slugDeckMatch[1]!;
+        const db = asD1(env);
+        presentationId = db
+          ? ((await db
+              .prepare('SELECT id FROM presentations WHERE slug = ?')
+              .bind(slug)
+              .first<string>('id')) ?? undefined)
+          : Array.from(store.presentations.values()).find(
+              (presentation) => presentation.slug === slug,
+            )?.id;
+        if (presentationId && !slugDeckMatch[2]) {
+          return Response.redirect(new URL(`/p/${slug}/index.html${url.search}`, url), 302);
+        }
+      }
+      if (!presentationId) return errorResponse('Presentation not found', 404);
+      const rawSubpath = (deckMatch?.[2] || slugDeckMatch?.[2] || '').trim();
       const subpath = rawSubpath === '' || rawSubpath === '/' ? 'index.html' : rawSubpath;
 
       const presentation = await hydratePresentationFromD1(env, presentationId);
@@ -3307,6 +3334,48 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
         revisionHash: revisionStatus.revisionHash,
         revisionStatus,
       });
+    }
+
+    const presentationSlugMatch = path.match(/^\/api\/v1\/presentations\/([^/]+)\/slug$/);
+    if (method === 'PATCH' && presentationSlugMatch) {
+      if (!(await authorizeAdmin(request, env))) {
+        return errorResponse('Unauthorized: Admin authentication required', 401);
+      }
+      const id = presentationSlugMatch[1]!;
+      const presentation = await hydratePresentationFromD1(env, id);
+      if (!presentation) return errorResponse('Presentation not found', 404);
+      const body = (await request.json().catch(() => null)) as { slug?: unknown } | null;
+      const slug = body?.slug;
+      if (
+        slug !== null &&
+        (typeof slug !== 'string' || slug.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
+      ) {
+        return errorResponse(
+          'Use up to 64 lowercase letters, digits, or single hyphens between words, or null to clear the slug',
+          400,
+        );
+      }
+      const db = asD1(env);
+      if (db) {
+        const result = await db
+          .prepare(
+            'UPDATE presentations SET slug = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM presentations WHERE slug = ? AND id != ?)',
+          )
+          .bind(slug, id, slug, id)
+          .run();
+        if (result.meta.changes === 0)
+          return errorResponse('Presentation slug is already in use', 409);
+      } else if (
+        slug &&
+        Array.from(store.presentations.values()).some(
+          (other) => other.id !== id && other.slug === slug,
+        )
+      ) {
+        return errorResponse('Presentation slug is already in use', 409);
+      }
+      // The URL changes independently of the slide revision and its assets.
+      presentation.slug = slug ?? undefined;
+      return jsonResponse(presentation);
     }
 
     // 3. PUT & PATCH /api/v1/presentations/:id (Admin)
