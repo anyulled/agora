@@ -7,7 +7,7 @@
   "packageManager": "pnpm@11.5.2",
   "scripts": {
     "build": "pnpm -r build",
-    "dev": "node scripts/dev-local.mjs",
+    "dev": "node scripts/local-api.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint:eslint": "eslint . --max-warnings=0",
     "lint:dup": "node harness/verify-duplication.mjs",

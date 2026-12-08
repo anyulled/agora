@@ -1,5 +1,11 @@
 # Agora Engineering Progress Log
 
+## Session 043 Admin Cleanup & Legacy Dev Sandbox Removal — 2026-12-08
+- Removed the **Create Presentation (Manual)** form and dead handlers from `renderAdminPageShell` in `apps/worker/src/web-shells.ts` (keeping ZIP/HTML upload, GitHub sync, and **Edit in 2D Studio** on existing decks), and updated `/admin` HTML assertions in `tests/integration/worker-api.test.ts`.
+- Deleted the legacy Vite dev console (`local/index.html`, `local/main.js`, `local/polls.js`, `local/vite.config.js`) and `scripts/dev-local.mjs`.
+- Updated `package.json` (`dev` -> `node scripts/local-api.mjs`), `scripts/local-api.mjs` (allow `http://127.0.0.1:8787` and `http://localhost:8787` for HTTP/WebSocket origins instead of port `5173`), and `README.md` Quickstart URLs.
+- Verification: `pnpm run format && ./init.sh && pnpm run verify` (15/15 test files, 235/235 tests, 0 lint/typecheck/architecture/duplication/OpenAPI/Mermaid errors, 3-layer Victory Detector).
+
 ## Session 042 CodeQL & SonarCloud Reliability Remediation — 2026-11-29
 - Resolved all 13 CodeQL high-severity security alerts and 28 SonarCloud Reliability issues reported on PR #54:
   1. **`apps/worker/src/zip-parser.ts`**:

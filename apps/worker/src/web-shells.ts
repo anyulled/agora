@@ -331,8 +331,7 @@ export function renderAdminPageShell(): string {
         color: var(--color-text);
       }
       input[type="text"],
-      input[type="password"],
-      textarea {
+      input[type="password"] {
         width: 100%;
         min-height: 44px;
         padding: 0.7rem 0.9rem;
@@ -344,12 +343,7 @@ export function renderAdminPageShell(): string {
         font-size: 0.95rem;
         margin-bottom: 0.9rem;
       }
-      textarea {
-        min-height: 90px;
-        resize: vertical;
-      }
       input:focus-visible,
-      textarea:focus-visible,
       button:focus-visible,
       a:focus-visible {
         outline: 2px solid #60a5fa;
@@ -545,25 +539,6 @@ export function renderAdminPageShell(): string {
         </div>
       </section>
 
-      <section class="card" aria-labelledby="create-pres-heading">
-        <h2 id="create-pres-heading">Create Presentation (Manual)</h2>
-        <form id="create-pres-form">
-          <label for="pres-title">Title *</label>
-          <input id="pres-title" type="text" placeholder="e.g. Modern Web Architecture" required />
-
-          <label for="pres-desc">Description</label>
-          <input id="pres-desc" type="text" placeholder="Optional deck description" />
-
-          <label for="pres-slides">Slide Titles (one per line) *</label>
-          <textarea id="pres-slides" placeholder="Welcome & Intro&#10;System Topology&#10;Benchmark Results&#10;Q&amp;A Session"></textarea>
-
-          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-            <button type="submit" class="btn-primary" id="btn-create-presentation">Create Presentation</button>
-            <button type="button" class="btn-outline" id="btn-create-open-studio">Create &amp; Open 2D Studio</button>
-          </div>
-        </form>
-      </section>
-
       <section class="card" aria-labelledby="presentations-heading">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
           <h2 id="presentations-heading" style="margin: 0;">Presentations</h2>
@@ -582,7 +557,6 @@ export function renderAdminPageShell(): string {
       const statusDiv = document.getElementById('status-container');
       const sessionBanner = document.getElementById('session-launched-container');
       const presList = document.getElementById('presentations-list');
-      const createForm = document.getElementById('create-pres-form');
 
       function setStatus(msg, isError = false) {
         statusDiv.innerHTML = '<div class="status-banner ' + (isError ? 'status-error' : 'status-success') + '">' + msg + '</div>';
@@ -614,7 +588,7 @@ export function renderAdminPageShell(): string {
         try {
           const list = await api('/presentations');
           if (!list || list.length === 0) {
-            presList.innerHTML = '<p style="color: var(--color-muted);">No presentations found. Create one above.</p>';
+            presList.innerHTML = '<p style="color: var(--color-muted);">No presentations found. Upload a deck or import one from GitHub above.</p>';
             return;
           }
 
@@ -729,55 +703,6 @@ export function renderAdminPageShell(): string {
             '<a href="' + projectorUrl + '" target="_blank" rel="noopener">Open Projector View &rarr;</a>' +
           '</div>';
       }
-
-      async function createPresentationFromForm(openStudio) {
-        const title = document.getElementById('pres-title').value.trim() || 'Untitled Presentation';
-        const description = document.getElementById('pres-desc').value.trim();
-        const slidesText = document.getElementById('pres-slides').value.trim();
-
-        const titles = slidesText
-          .split('\\n')
-          .map((s) => s.trim())
-          .filter(Boolean);
-
-        const slides = titles.map((name, idx) => ({
-          id: 'slide-' + (idx + 1),
-          title: name,
-          horizontalIndex: idx,
-          verticalIndex: 0,
-          order: idx,
-        }));
-
-        try {
-          const created = await api('/presentations', {
-            method: 'POST',
-            body: JSON.stringify({
-              title,
-              description: description || undefined,
-              slides: slides.length > 0 ? slides : undefined,
-              endingSlideId: slides.length > 0 ? slides[slides.length - 1].id : undefined,
-            }),
-          });
-          if (openStudio && created && created.id) {
-            window.location.href = '/admin/editor/' + encodeURIComponent(created.id) + (adminToken ? '?token=' + encodeURIComponent(adminToken) : '');
-            return;
-          }
-          setStatus('Presentation created successfully!');
-          createForm.reset();
-          loadPresentations();
-        } catch (err) {
-          setStatus('Failed to create: ' + err.message, true);
-        }
-      }
-
-      createForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        await createPresentationFromForm(false);
-      });
-
-      document.getElementById('btn-create-open-studio').addEventListener('click', () => {
-        void createPresentationFromForm(true);
-      });
 
       const dropzone = document.getElementById('dropzone');
       const fileInput = document.getElementById('deck-file-input');
