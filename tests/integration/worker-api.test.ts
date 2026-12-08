@@ -618,6 +618,8 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(adminHtml).toContain('Upload Reveal.js Deck');
     expect(adminHtml).toContain('Import / Sync from GitHub');
     expect(adminHtml).not.toContain('id="create-pres-form"');
+    expect(adminHtml).toContain('getActiveAdminToken');
+    expect(adminHtml).toContain('scrollIntoView');
     expect(adminHtml).toContain('id="presentations-list"');
 
     // 3. GET /audience/:sessionId - Mobile audience companion
@@ -3559,5 +3561,52 @@ describe('Worker HTTP API Integration Tests', () => {
       repo: 'agora',
       branch: 'main',
     });
+  });
+
+  it('serves syntactically valid inline <script> blocks in Presenter Console HTML', async () => {
+    const vm = await import('node:vm');
+    const app = createAgoraWorkerApp({ adminToken: 'adm-script-check' });
+    const pres = await app
+      .fetch(
+        new Request('https://api.agora.test/api/v1/presentations', {
+          method: 'POST',
+          headers: { 'x-admin-token': 'adm-script-check', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'Script Check' }),
+        }),
+      )
+      .then((r) => r.json() as Promise<Presentation>);
+    const sess = await app
+      .fetch(
+        new Request(`https://api.agora.test/api/v1/presentations/${pres.id}/sessions`, {
+          method: 'POST',
+          headers: { 'x-admin-token': 'adm-script-check', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'live' }),
+        }),
+      )
+      .then((r) => r.json() as Promise<PresentationSession & { presenterToken: string }>);
+
+    const html = await app
+      .fetch(
+        new Request(`https://api.agora.test/presenter/${sess.id}?token=${sess.presenterToken}`),
+      )
+      .then((r) => r.text());
+    const match = html.match(/<script>([\s\S]*?)<\/script>/);
+    expect(match?.[1]).toBeDefined();
+    expect(() => new vm.Script(match![1]!)).not.toThrow();
+
+    const pluginJs = await app
+      .fetch(new Request('https://api.agora.test/assets/agora-reveal-plugin.js'))
+      .then((r) => r.text());
+    expect(() => new vm.Script(pluginJs)).not.toThrow();
+    expect(pluginJs).toContain('renderCurrentSlideComponents');
+    expect(sess.audienceUrl).toContain(`/audience/${sess.id}`);
+    expect(sess.qrCodeDataUrl).toContain('data:image/svg+xml;utf8,');
+    expect(decodeURIComponent(sess.qrCodeDataUrl!)).toContain('<path');
+    expect(decodeURIComponent(sess.qrCodeDataUrl!)).not.toContain('Agora QR:');
+
+    const audHtml = await app
+      .fetch(new Request(`https://api.agora.test/audience/${sess.id}`))
+      .then((r) => r.text());
+    expect(audHtml).toContain('renderWordClouds(data.activeWordClouds || [], revealedIds, slides)');
   });
 });
