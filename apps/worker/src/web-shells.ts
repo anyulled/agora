@@ -51,8 +51,7 @@ export function renderLandingPageShell(adminLoginHref: string): string {
         display: flex; align-items: center; justify-content: space-between; gap: 1rem;
       }
       .site-header .wrap { min-height: 4.75rem; }
-      .brand { display: inline-flex; align-items: center; gap: .65rem; font-size: 1.4rem; font-weight: 780; }
-      .brand-mark { width: 1.6rem; height: 1.6rem; border: 5px solid #9db8ff; border-radius: 50%; border-bottom-color: #537af5; }
+      .brand-logo { display: block; width: auto; height: 2rem; }
       .admin { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .9rem; border: 1px solid #617294; border-radius: .55rem; text-decoration: none; font-weight: 650; }
       .admin:hover { background: var(--panel); }
       .hero {
@@ -102,7 +101,7 @@ export function renderLandingPageShell(adminLoginHref: string): string {
   <body>
     <header class="site-header">
       <div class="wrap">
-        <span class="brand"><span class="brand-mark" aria-hidden="true"></span>Agora</span>
+        <img class="brand-logo" src="/assets/agora-logo.svg" width="141" height="40" alt="Agora" />
         <a class="admin" href="${escapeHtml(adminLoginHref)}">Admin login</a>
       </div>
     </header>

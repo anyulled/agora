@@ -561,15 +561,21 @@ function errorResponse(message: string, status = 400): Response {
 }
 
 function htmlResponse(markup: string, status = 200): Response {
-  return new Response(markup, {
-    status,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'X-Content-Type-Options': 'nosniff',
-      'X-Frame-Options': 'SAMEORIGIN',
-      'Referrer-Policy': 'strict-origin-when-cross-origin',
+  return new Response(
+    markup.replace(
+      '<head>',
+      '<head>\n  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />',
+    ),
+    {
+      status,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'SAMEORIGIN',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+      },
     },
-  });
+  );
 }
 
 function serializeInlineJson(data: unknown): string {

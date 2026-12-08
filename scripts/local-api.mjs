@@ -46,6 +46,12 @@ const app = createAgoraWorkerApp({
 });
 const sockets = new WebSocketServer({ noServer: true });
 
+const publicImageTypes = new Map([
+  ['/assets/agora-hero.webp', 'image/webp'],
+  ['/assets/agora-logo.svg', 'image/svg+xml'],
+  ['/favicon.svg', 'image/svg+xml'],
+]);
+
 const server = createServer(async (incoming, outgoing) => {
   try {
     const requestUrl = resolveLocalRequestUrl(incoming.url);
@@ -54,19 +60,17 @@ const server = createServer(async (incoming, outgoing) => {
       outgoing.end(JSON.stringify({ error: 'Invalid local request URL' }));
       return;
     }
-    if (
-      (incoming.method === 'GET' || incoming.method === 'HEAD') &&
-      requestUrl.pathname === '/assets/agora-hero.webp'
-    ) {
-      const hero = await readFile(
-        new URL('../apps/worker/public/assets/agora-hero.webp', import.meta.url),
+    const assetType = publicImageTypes.get(requestUrl.pathname);
+    if ((incoming.method === 'GET' || incoming.method === 'HEAD') && assetType) {
+      const image = await readFile(
+        new URL(`../apps/worker/public${requestUrl.pathname}`, import.meta.url),
       );
       outgoing.writeHead(200, {
-        'Content-Type': 'image/webp',
-        'Content-Length': hero.length,
+        'Content-Type': assetType,
+        'Content-Length': image.length,
         'X-Content-Type-Options': 'nosniff',
       });
-      outgoing.end(incoming.method === 'HEAD' ? undefined : hero);
+      outgoing.end(incoming.method === 'HEAD' ? undefined : image);
       return;
     }
     const chunks = [];

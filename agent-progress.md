@@ -927,3 +927,7 @@
 
 ### PR #64 review fixes — 2026-12-08T21:43:41+00:00
 - Linked issue #65, separated WebSocket handlers and slide interaction validation, and moved session hydration to the first request.
+
+### Agora logo and favicon — 2026-12-08T21:49:32+00:00
+- Created the Agora logo and favicon from a shared mark inspired by a speaker and rows of attendees. Added both assets to the Worker and local development server.
+- Verified local asset responses and the Admin favicon declaration. Inspected the rendered landing logo at 1440×900 and 375×812 and the favicon at 16×16. Canonical verification passed 240 tests and E2E passed.
