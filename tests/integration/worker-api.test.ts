@@ -115,6 +115,7 @@ describe('Worker HTTP API Integration Tests', () => {
       `/projector/${session.id}?token=${session.presenterToken}`,
     );
     expect(stage.status).toBe(200);
+    expect(await stage.text()).toContain('id="toggle-qa"');
     const state = await send(publicOrigin, `/api/v1/sessions/${session.id}`);
     expect(state.status).toBe(200);
     expect(await state.json()).toMatchObject({ session: { id: session.id, status: 'live' } });
@@ -567,7 +568,7 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(completedSession.completedAt).toBeDefined();
   });
 
-  it('serves authenticated presenter fragments and keeps projector fragments free of private controls', async () => {
+  it('redirects legacy presenter links and keeps controls off the public projector', async () => {
     const presentationId = 'presenter-deck';
     const sessionId = 'presenter-session';
     const presenterToken = 'presenter-token';
@@ -646,27 +647,34 @@ describe('Worker HTTP API Integration Tests', () => {
         `https://api.agora.test/presenter/${sessionId}?token=${encodeURIComponent(presenterToken)}`,
       ),
     );
-    expect(presenterShell.status).toBe(200);
-    const presenterShellHtml = await presenterShell.text();
-    expect(presenterShellHtml).toContain('Agora Presenter Console');
-    expect(presenterShellHtml).toContain('Use arrow keys or the directional pad');
-
-    const presenterFragment = await app.fetch(
-      new Request(
-        `https://api.agora.test/presenter/${sessionId}?fragment=1&token=${encodeURIComponent(presenterToken)}`,
-      ),
+    expect(presenterShell.status).toBe(302);
+    const stageUrl = presenterShell.headers.get('Location')!;
+    expect(stageUrl).toBe(
+      `https://api.agora.test/projector/${sessionId}?token=${encodeURIComponent(presenterToken)}`,
     );
-    expect(presenterFragment.status).toBe(200);
-    expect(presenterFragment.headers.get('Content-Type')).toContain('text/html');
-    const presenterHtml = await presenterFragment.text();
-    expect(presenterHtml).toContain('Opening Slide');
-    expect(presenterHtml).toContain('Coordinates: [0, 0]');
-    expect(presenterHtml).toContain('Attendees');
-    expect(presenterHtml).toContain('Questions');
-    expect(presenterHtml).toContain('👍 1');
-    expect(presenterHtml).toContain('data-action="nav-right"');
-    expect(presenterHtml).toContain('data-action="complete-session"');
-    expect(presenterHtml).toContain('agora-page-state');
+    const stage = await app.fetch(new Request(stageUrl));
+    expect(stage.status).toBe(200);
+    expect(stage.headers.get('Cache-Control')).toBe('no-store');
+    const stageHtml = await stage.text();
+    expect(stageHtml).toContain('id="stage-fallback"');
+    expect(stageHtml).toContain('id="qa-panel" aria-labelledby="qa-heading" hidden');
+    expect(stageHtml).toContain('id="join-panel" aria-labelledby="join-heading" hidden');
+    expect(stageHtml).toContain('aria-controls="qa-panel" aria-keyshortcuts="Q"');
+    expect(stageHtml).toContain('aria-controls="join-panel" aria-keyshortcuts="J"');
+    expect(stageHtml).toContain(
+      'aria-label="Q&amp;A" title="Q&amp;A"><span aria-hidden="true">❔</span>',
+    );
+    expect(stageHtml).toContain(
+      'aria-label="Join QR" title="Join QR"><span aria-hidden="true">👥</span>',
+    );
+    expect(stageHtml).not.toContain('<kbd>');
+    expect(stageHtml).toContain('id="end-session" aria-label="End session"');
+    expect(stageHtml).not.toContain('Can we show the architecture breakdown next?');
+    expect(stageHtml).not.toContain('presenter-interactions-panel');
+    const invalidStage = await app.fetch(
+      new Request(`https://api.agora.test/projector/${sessionId}?token=invalid`),
+    );
+    expect(invalidStage.status).toBe(403);
 
     const projectorShell = await app.fetch(
       new Request(`https://api.agora.test/projector/${sessionId}`),
@@ -674,6 +682,7 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(projectorShell.status).toBe(200);
     const projectorShellHtml = await projectorShell.text();
     expect(projectorShellHtml).toContain('Agora Projector View');
+    expect(projectorShellHtml).not.toContain('id="toggle-qa"');
 
     const projectorFragment = await app.fetch(
       new Request(`https://api.agora.test/projector/${sessionId}?fragment=1`),
@@ -3028,7 +3037,7 @@ describe('Worker HTTP API Integration Tests', () => {
       }),
     );
     expect(sessRes.status).toBe(201);
-    const sessionData = (await sessRes.json()) as PresentationSession;
+    const sessionData = (await sessRes.json()) as PresentationSession & { presenterToken: string };
     const sessionId = sessionData.id;
 
     // 3. GET /projector/:sessionId renders the full-screen hosted projector deck shell
@@ -3058,6 +3067,7 @@ describe('Worker HTTP API Integration Tests', () => {
 
     // Verify real-time poll overlay modal with bar chart container and close button
     expect(html).toContain('id="poll-overlay"');
+    expect(html).not.toContain('wordcloud-overlay');
     expect(html).toContain('id="poll-modal-title"');
     expect(html).toContain('id="poll-modal-options"');
     expect(html).toContain('id="btn-close-poll"');
@@ -3067,6 +3077,19 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(html).toContain('ArrowLeft');
     expect(html).toContain('reveal.next()');
     expect(html).toContain('reveal.prev()');
+
+    const stage = await app.fetch(
+      new Request(
+        `https://api.agora.test/projector/${sessionId}?token=${encodeURIComponent(sessionData.presenterToken)}`,
+      ),
+    );
+    expect(stage.status).toBe(200);
+    const stageHtml = await stage.text();
+    expect(stageHtml).toContain('id="projector-deck-frame"');
+    expect(stageHtml).toContain('role=stage');
+    expect(stageHtml).toContain('class="join-qr"');
+    expect(stageHtml).not.toContain('id="poll-overlay"');
+    expect(stageHtml).not.toContain('id="wordcloud-overlay"');
 
     // Verify WebSocket connection with retry
     expect(html).toContain('/ws?role=projection');
@@ -3515,12 +3538,12 @@ describe('Worker HTTP API Integration Tests', () => {
     const presHtml = await (
       await app.fetch(
         new Request(
-          `https://api.agora.test/presenter/${session.id}?token=${encodeURIComponent(session.presenterToken)}`,
+          `https://api.agora.test/projector/${session.id}?token=${encodeURIComponent(session.presenterToken)}`,
         ),
       )
     ).text();
-    expect(presHtml).toContain('presenter-interactions-panel');
-    expect(presHtml).toContain('pres-wc-form');
+    expect(presHtml).toContain('id="toggle-qa"');
+    expect(presHtml).not.toContain('pres-wc-form');
   });
 
   it('supports built-in 2D (4-direction) Reveal.js studio editor, image uploads, and revision carry-forward', async () => {
@@ -3673,7 +3696,7 @@ describe('Worker HTTP API Integration Tests', () => {
     });
   });
 
-  it('serves syntactically valid inline <script> blocks in Presenter Console HTML', async () => {
+  it('serves syntactically valid inline <script> blocks in authenticated projector HTML', async () => {
     const vm = await import('node:vm');
     const app = createAgoraWorkerApp({ adminToken: 'adm-script-check' });
     const pres = await app
@@ -3697,7 +3720,7 @@ describe('Worker HTTP API Integration Tests', () => {
 
     const html = await app
       .fetch(
-        new Request(`https://api.agora.test/presenter/${sess.id}?token=${sess.presenterToken}`),
+        new Request(`https://api.agora.test/projector/${sess.id}?token=${sess.presenterToken}`),
       )
       .then((r) => r.text());
     const scriptStartTag = '<script>';

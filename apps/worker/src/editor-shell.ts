@@ -171,16 +171,6 @@ export function renderDeckEditorPageShell(
       details.css-box { border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem 0.65rem; background: rgba(7, 11, 20, 0.45); }
       details.css-box summary { cursor: pointer; font-size: 0.82rem; font-weight: 600; color: var(--muted); }
 
-      .modal-backdrop {
-        position: fixed; inset: 0; background: rgba(5, 7, 13, 0.82);
-        display: none; place-items: center; z-index: 50; padding: 1rem;
-      }
-      .modal-card {
-        background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
-        padding: 1.5rem; max-width: 540px; width: 100%; display: grid; gap: 0.85rem;
-      }
-      .modal-links { display: grid; gap: 0.45rem; }
-      .modal-links a { color: #93c5fd; font-weight: 600; }
 
       @media (max-width: 1080px) {
         body { overflow: auto; }
@@ -330,16 +320,6 @@ export function renderDeckEditorPageShell(
         </div>
       </aside>
     </main>
-
-    <div id="session-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="session-modal-title">
-      <div class="modal-card">
-        <div class="pane-title-row">
-          <h2 id="session-modal-title" style="margin: 0; font-size: 1.1rem;">Live Session Active</h2>
-          <button type="button" id="btn-close-modal">&times;</button>
-        </div>
-        <div id="session-modal-body" class="modal-links"></div>
-      </div>
-    </div>
 
     <script>
       const presentationId = ${safePresId};
@@ -776,8 +756,10 @@ export function renderDeckEditorPageShell(
           compactCoordinates(doc.slides[selectedIndex]);
           renderAll(true);
           setStatus('Saved (rev ' + (res.presentation?.revision || '') + ')', 'ok');
+          return true;
         } catch (err) {
           setStatus('Save failed: ' + err.message, 'error');
+          return false;
         }
       }
 
@@ -808,24 +790,14 @@ export function renderDeckEditorPageShell(
         void loadEditorState();
       });
 
-      const sessionModal = document.getElementById('session-modal');
-      document.getElementById('btn-close-modal').addEventListener('click', () => {
-        sessionModal.style.display = 'none';
-      });
       document.getElementById('btn-launch-session').addEventListener('click', async () => {
-        await saveDeck();
+        if (!(await saveDeck())) return;
         try {
           const session = await api('/presentations/' + encodeURIComponent(presentationId) + '/sessions', {
             method: 'POST',
             body: JSON.stringify({ status: 'live' }),
           });
-          document.getElementById('session-modal-body').innerHTML =
-            '<p style="margin:0;">Session ID: <code>' + escHtml(session.id) + '</code></p>' +
-            '<p style="margin:0; font-size:0.85rem; color:var(--muted);">Presenter Token: <code>' + escHtml(session.presenterToken) + '</code></p>' +
-            '<a href="' + publicOrigin + '/projector/' + encodeURIComponent(session.id) + '" target="_blank" rel="noopener">Open Projector View (Stage) &rarr;</a>' +
-            '<a href="' + publicOrigin + '/presenter/' + encodeURIComponent(session.id) + '?token=' + encodeURIComponent(session.presenterToken) + '" target="_blank" rel="noopener">Open Presenter Console &rarr;</a>' +
-            '<a href="' + publicOrigin + '/audience/' + encodeURIComponent(session.id) + '" target="_blank" rel="noopener">Open Audience Companion &rarr;</a>';
-          sessionModal.style.display = 'grid';
+          window.location.assign(publicOrigin + '/projector/' + encodeURIComponent(session.id) + '?token=' + encodeURIComponent(session.presenterToken));
         } catch (err) {
           setStatus('Failed to start session: ' + err.message, 'error');
         }

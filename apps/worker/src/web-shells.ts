@@ -366,34 +366,6 @@ export function renderAdminPageShell(options?: AdminPageShellOptions): string {
         gap: 0.5rem;
         margin-top: 0.25rem;
       }
-      .session-launched-card {
-        background: #0d2818;
-        border: 1px solid #1e5e3a;
-        border-radius: 12px;
-        padding: 1.25rem;
-        margin-bottom: 1.5rem;
-      }
-      .session-links {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        margin-top: 0.75rem;
-      }
-      .session-links a {
-        display: inline-flex;
-        align-items: center;
-        min-height: 44px;
-        padding: 0.5rem 1rem;
-        border-radius: 8px;
-        background: var(--color-surface);
-        border: 1px solid var(--color-border);
-        color: #93c5fd;
-        text-decoration: none;
-        font-weight: 600;
-      }
-      .session-links a:hover {
-        background: var(--color-surface-strong);
-      }
       .dropzone {
         border: 2px dashed var(--color-border);
         border-radius: 10px;
@@ -444,7 +416,6 @@ export function renderAdminPageShell(options?: AdminPageShellOptions): string {
     <main>
       <div id="status-container" role="status" aria-live="polite"></div>
 
-      <div id="session-launched-container" class="session-launched-card" aria-live="polite" hidden></div>
 
       <section class="card" aria-labelledby="token-heading">
         <h2 id="token-heading">Admin Authentication</h2>
@@ -531,7 +502,6 @@ export function renderAdminPageShell(options?: AdminPageShellOptions): string {
       const tokenHelpText = document.getElementById('token-help-text');
       const saveTokenBtn = document.getElementById('btn-save-token');
       const statusDiv = document.getElementById('status-container');
-      const sessionBanner = document.getElementById('session-launched-container');
       const presList = document.getElementById('presentations-list');
       const localDevToken = ${safeLocalDevToken};
       const accessEmail = ${safeAccessEmail};
@@ -695,8 +665,7 @@ export function renderAdminPageShell(options?: AdminPageShellOptions): string {
                 method: 'POST',
                 body: JSON.stringify({ status: 'live' }),
               });
-              displayLaunchedSession(session);
-              setStatus('Live session started!');
+              window.location.assign(publicOrigin + '/projector/' + encodeURIComponent(session.id) + '?token=' + encodeURIComponent(session.presenterToken));
             } catch (err) {
               if (err.status === 401 || err.status === 403 || /unauthorized/i.test(err.message || '')) {
                 setStatus('Admin token required to start a live session. Enter your Admin Bearer Token above and try again.', true);
@@ -752,30 +721,6 @@ export function renderAdminPageShell(options?: AdminPageShellOptions): string {
             }
           });
         });
-      }
-
-      function displayLaunchedSession(session) {
-        const presenterUrl = publicOrigin + '/presenter/' + encodeURIComponent(session.id) + '?token=' + encodeURIComponent(session.presenterToken);
-        const audienceUrl = publicOrigin + '/audience/' + encodeURIComponent(session.id);
-        const projectorUrl = publicOrigin + '/projector/' + encodeURIComponent(session.id);
-
-        sessionBanner.hidden = false;
-        sessionBanner.innerHTML = '<h3>Live Session Active</h3>' +
-          '<p style="margin: 0.25rem 0;">Session ID: <code>' + session.id + '</code></p>' +
-          '<div style="margin: 0.5rem 0;">' +
-            '<label for="display-token" style="font-size: 0.85rem;">Presenter Token (Copy now &mdash; not persisted)</label>' +
-            '<input id="display-token" type="text" readonly value="' + session.presenterToken + '" style="margin-bottom: 0.25rem;" />' +
-          '</div>' +
-          '<div class="session-links">' +
-            '<a href="' + publicOrigin + '/deck/' + encodeURIComponent(session.presentationId) + '/index.html?sessionId=' + encodeURIComponent(session.id) + '&token=' + encodeURIComponent(session.presenterToken) + '" target="_blank" rel="noopener">Presenter Deck (Synced) &rarr;</a>' +
-            '<a href="' + publicOrigin + '/deck/' + encodeURIComponent(session.presentationId) + '/index.html?sessionId=' + encodeURIComponent(session.id) + '&role=projection" target="_blank" rel="noopener">Projector Deck (Synced) &rarr;</a>' +
-            '<a href="' + presenterUrl + '" target="_blank" rel="noopener">Open Presenter Console &rarr;</a>' +
-            '<a href="' + audienceUrl + '" target="_blank" rel="noopener">Open Audience Companion &rarr;</a>' +
-            '<a href="' + projectorUrl + '" target="_blank" rel="noopener">Open Projector View &rarr;</a>' +
-          '</div>';
-        if (typeof sessionBanner.scrollIntoView === 'function') {
-          sessionBanner.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
       }
 
       const dropzone = document.getElementById('dropzone');
@@ -1790,8 +1735,14 @@ export function renderAgoraRevealPluginJs(): string {
       '.agora-poll-badge{background:#0b7c96;color:#fff;padding:0.2rem 0.6rem;border-radius:999px;font-size:0.8em;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;}' +
       '.agora-avg-pill{background:rgba(217,130,11,0.2);color:#fbbf24;border:1px solid rgba(251,191,36,0.4);padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;margin-bottom:0.65rem;display:inline-block;}' +
       '.agora-poll-opts{display:grid;gap:0.45rem;}' +
+      '.agora-poll-opts.compact{grid-template-columns:repeat(2,minmax(0,1fr));}' +
+      '.agora-slide-poll{overflow-wrap:anywhere;}' +
+      '.agora-slide-cloud{padding:.55em .75em;line-height:1.25;}' +
+      '.agora-cloud-terms{display:flex;flex-wrap:wrap;align-items:baseline;gap:.22em .55em;margin-top:.35em;}' +
+      '.agora-cloud-terms span{max-width:100%;}' +
       '.agora-poll-opt{background:#1e293b;border-radius:8px;padding:0.45rem 0.7rem;}' +
       '.agora-poll-opt-row{display:flex;justify-content:space-between;gap:0.5rem;font-weight:600;margin-bottom:0.25rem;}' +
+      '.agora-reveal-results{background:#0b6580;color:#fff;border:1px solid #38bdf8;border-radius:6px;padding:0.35em 0.7em;margin:0.6em 0.5em 0 0;font:inherit;cursor:pointer;}' +
       '.agora-bar-track{height:8px;background:#334155;border-radius:999px;overflow:hidden;}' +
       '.agora-bar-fill{height:100%;background:linear-gradient(90deg,#38bdf8,#0b7c96);border-radius:999px;}' +
       '.agora-slide-qa{background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:14px;padding:1rem 1.25rem;text-align:left;font-size:0.54em;max-height:62vh;overflow-y:auto;}' +
@@ -1805,23 +1756,28 @@ export function renderAgoraRevealPluginJs(): string {
     document.head.appendChild(style);
   }
 
+  var initialized = false;
   var AgoraRevealPlugin = {
     id: 'audience',
     init: function(deck) {
       var sessionId = getQueryParam('sessionId') || getQueryParam('session');
       var token = getQueryParam('token');
       var role = getQueryParam('role') || (token ? 'presenter' : 'projection');
+      var stage = role === 'stage';
+      var controlsNavigation = role === 'presenter' || stage;
+      var stageReady = !stage;
+      var stageMoved = false;
+      var restoringStage = false;
 
-      if (!sessionId) return;
+      if (!sessionId || initialized) return;
+      initialized = true;
 
       injectAgoraSlideStylesOnce();
-      var sessionState = { activePolls: [], questions: [] };
+      var sessionState = { activePolls: [], activeWordClouds: [], questions: [] };
+      var refreshVersion = 0;
+      var navigationVersion = 0;
 
       function renderPollInto(container, poll) {
-        if (!poll) {
-          container.innerHTML = '<div class="agora-slide-poll"><span style="color:#94a3b8;">No poll configured for this slide yet.</span></div>';
-          return;
-        }
         var typeLabels = {
           'single-choice': 'Single Choice',
           'single': 'Single Choice',
@@ -1858,9 +1814,32 @@ export function renderAgoraRevealPluginJs(): string {
         container.innerHTML = '<div class="agora-slide-poll">' +
           '<div class="agora-poll-head"><strong>' + escHtml(poll.question) + '</strong><span class="agora-poll-badge">' + escHtml(typeLabel) + '</span></div>' +
           avgHtml +
-          '<div class="agora-poll-opts">' + optsHtml + '</div>' +
+          '<div class="agora-poll-opts' + (opts.length > 5 ? ' compact' : '') + '">' + optsHtml + '</div>' +
           '<div style="margin-top:0.55rem;color:#94a3b8;font-size:0.85em;">' + footerNote + '</div>' +
         '</div>';
+        if (role === 'presenter' && token && poll.status === 'open' && !poll.resultsRevealed &&
+            poll.pollId.indexOf('deck-poll-') === 0) {
+          var reveal = document.createElement('button');
+          reveal.type = 'button';
+          reveal.className = 'agora-reveal-results';
+          reveal.textContent = 'Show poll results';
+          var feedback = document.createElement('span');
+          feedback.setAttribute('role', 'status');
+          reveal.addEventListener('click', function() {
+            reveal.disabled = true;
+            fetch('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/polls/' +
+              encodeURIComponent(poll.pollId) + '/reveal', {
+                method: 'POST', headers: { Authorization: 'Bearer ' + token }
+              }).then(function(response) {
+                if (!response.ok) throw new Error('Poll results could not be shown.');
+                refreshSessionState(false);
+              }).catch(function() {
+                feedback.textContent = 'Could not show results. Try again.';
+                reveal.disabled = false;
+              });
+          });
+          container.firstElementChild.append(reveal, feedback);
+        }
       }
 
       function renderQaInto(container, questions) {
@@ -1885,34 +1864,96 @@ export function renderAgoraRevealPluginJs(): string {
         '</div>';
       }
 
+      function slideMount(slide, type, prepared) {
+        if (!prepared && slide.getAttribute('data-component') !== type) {
+          return slide.querySelector('[data-component="' + type + '"]');
+        }
+        var mount = slide.querySelector('[data-agora-mount="' + type + '"]');
+        if (!mount) {
+          mount = document.createElement('div');
+          mount.setAttribute('data-agora-mount', type);
+          slide.appendChild(mount);
+        }
+        return mount;
+      }
+
       function renderCurrentSlideComponents() {
         var currentSlide = deck.getCurrentSlide ? deck.getCurrentSlide() : null;
         if (!currentSlide) return;
         var indices = deck.getIndices ? deck.getIndices(currentSlide) : { h: 0, v: 0 };
         var slideId = getSlideId(currentSlide, indices.h || 0, indices.v || 0);
-        var pollEl = currentSlide.getAttribute('data-component') === 'audience-poll'
-          ? currentSlide
-          : currentSlide.querySelector('[data-component="audience-poll"]');
-        if (pollEl) {
-          var poll = (sessionState.activePolls || []).find(function(p) { return p.slideId === slideId; }) || null;
+        var slidePolls = sessionState.activePolls.filter(function(p) {
+          return p.slideId === slideId && p.status !== 'draft';
+        });
+        var authoredPoll = slidePolls.find(function(p) { return p.pollId.indexOf('deck-poll-') === 0; });
+        var pollHost = authoredPoll || currentSlide.getAttribute('data-component') === 'audience-poll'
+          ? currentSlide : currentSlide.querySelector('[data-component="audience-poll"]');
+        var poll = authoredPoll || (pollHost && slidePolls[0]);
+        var pollEl = currentSlide.querySelector('[data-agora-mount="audience-poll"]');
+        if (poll) {
+          pollEl = slideMount(currentSlide, 'audience-poll', true);
+          if (pollEl.parentElement !== pollHost) pollHost.appendChild(pollEl);
           renderPollInto(pollEl, poll);
+        } else if (pollEl) {
+          pollEl.remove();
         }
-        var qaEl = currentSlide.getAttribute('data-component') === 'audience-qa'
-          ? currentSlide
-          : currentSlide.querySelector('[data-component="audience-qa"]');
+
+        var slideClouds = sessionState.activeWordClouds.filter(function(wc) {
+          return wc.slideId === slideId && wc.status !== 'draft';
+        });
+        var cloud = slideClouds.find(function(wc) { return wc.promptId.indexOf('deck-wc-') === 0; }) ||
+          slideClouds.find(function(wc) { return wc.status === 'open'; }) || slideClouds[0];
+        if (cloud) {
+          var cloudEl = slideMount(currentSlide, 'audience-word-cloud', true);
+          var terms = cloud.terms || [];
+          var displayedTerms = terms.slice(0, 40);
+          var density = terms.length > 12 ? 0.8 : 1;
+          var words = displayedTerms.map(function(term) {
+            var size = density * (0.85 + 0.35 * term.count / Math.max(1, terms[0].count));
+            return '<span style="font-size:' + size.toFixed(2) + 'em">' + escHtml(term.term) + '</span>';
+          }).join('');
+          if (terms.length > displayedTerms.length) {
+            words += '<span>+' + (terms.length - displayedTerms.length) + ' more</span>';
+          }
+          cloudEl.innerHTML = '<div class="agora-slide-poll agora-slide-cloud"><strong>' + escHtml(cloud.prompt) +
+            '</strong><div class="agora-cloud-terms">' + (words || 'Send a word from your phone.') + '</div></div>';
+        }
+
+        var qaEl = slideMount(currentSlide, 'audience-qa', false);
         if (qaEl) {
-          renderQaInto(qaEl, sessionState.questions || []);
+          if (stage) qaEl.innerHTML = '<div class="agora-slide-qa"><strong>Audience Q&amp;A</strong></div>';
+          else renderQaInto(qaEl, sessionState.questions);
         }
+        if ((pollEl || cloud || qaEl) && typeof deck.layout === 'function') deck.layout();
       }
 
-      function refreshSessionState() {
+      function refreshSessionState(follow) {
+        var version = ++refreshVersion;
+        var navigation = navigationVersion;
         var fetchOpts = token ? { headers: { Authorization: 'Bearer ' + token } } : undefined;
         fetch('/api/v1/sessions/' + encodeURIComponent(sessionId), fetchOpts)
           .then(function(r) { return r.ok ? r.json() : null; })
           .then(function(data) {
-            if (!data) return;
-            sessionState.activePolls = Array.isArray(data.activePolls) ? data.activePolls : [];
-            sessionState.questions = Array.isArray(data.questions) ? data.questions : [];
+            if (!data || version !== refreshVersion) return;
+            sessionState.activePolls = data.activePolls || [];
+            sessionState.activeWordClouds = data.activeWordClouds || [];
+            sessionState.questions = data.questions || [];
+            if (stage && !stageReady && data.session) {
+              if (!stageMoved) {
+                var stageSlide = (data.slides || []).find(function(s) { return s.id === data.session.currentSlideId; });
+                restoringStage = true;
+                try {
+                  if (stageSlide) deck.slide(stageSlide.horizontalIndex, stageSlide.verticalIndex);
+                } finally {
+                  restoringStage = false;
+                }
+              }
+              stageReady = true;
+              if (stageMoved) publishCurrentSlide();
+            } else if (follow && navigation === navigationVersion && !controlsNavigation && data.session) {
+              var active = (data.slides || []).find(function(s) { return s.id === data.session.currentSlideId; });
+              if (active) deck.slide(active.horizontalIndex, active.verticalIndex);
+            }
             renderCurrentSlideComponents();
           })
           .catch(function() {});
@@ -1924,72 +1965,65 @@ export function renderAgoraRevealPluginJs(): string {
 
       var ws = null;
 
+      function publishCurrentSlide() {
+        if (!controlsNavigation || !stageReady || !token || !ws || ws.readyState !== WebSocket.OPEN) return;
+        var slide = deck.getCurrentSlide();
+        if (!slide) return;
+        var indices = deck.getIndices(slide);
+        var h = indices.h || 0;
+        var v = indices.v || 0;
+        ws.send(JSON.stringify({
+          type: 'slide.changed',
+          sessionId: sessionId,
+          payload: { slideId: getSlideId(slide, h, v), horizontalIndex: h, verticalIndex: v }
+        }));
+      }
+
       function connect() {
         try {
           ws = new WebSocket(wsUrl);
+          ws.onopen = function() {
+            if (controlsNavigation && stageReady) publishCurrentSlide();
+            refreshSessionState(true);
+          };
           ws.onmessage = function(ev) {
             try {
               var event = JSON.parse(ev.data);
-              if (event.type === 'slide.changed' && role !== 'presenter' && event.payload) {
-                var p = event.payload;
-                if (typeof p.horizontalIndex === 'number') {
-                  deck.slide(p.horizontalIndex, p.verticalIndex || 0);
+              if (event.type === 'slide.changed' && event.payload) {
+                navigationVersion += 1;
+                if (!controlsNavigation) {
+                  var p = event.payload;
+                  if (typeof p.horizontalIndex === 'number') deck.slide(p.horizontalIndex, p.verticalIndex || 0);
                 }
-              } else if (event.type && (event.type.indexOf('poll.') === 0 || event.type.indexOf('question.') === 0)) {
-                refreshSessionState();
+                refreshSessionState(false);
+              } else if (event.type && event.type !== 'poll.voted' && /^(poll|question|wordcloud)\\./.test(event.type)) {
+                refreshSessionState(!navigationVersion);
+              } else if (event.type === 'session.state') {
+                refreshSessionState(true);
               }
             } catch (_) {}
           };
-          ws.onclose = function() {
-            setTimeout(connect, 3000);
-          };
+          ws.onclose = function() { setTimeout(connect, 3000); };
         } catch (_) {}
       }
+
+      deck.on('slidechanged', function() {
+        if (stage && !restoringStage) stageMoved = true;
+        if (!restoringStage) publishCurrentSlide();
+        renderCurrentSlideComponents();
+      });
       connect();
-      refreshSessionState();
-
-      deck.on('ready', function() {
-        renderCurrentSlideComponents();
-      });
-
-      // Speaker slide navigation hook
-      deck.on('slidechanged', function(ev) {
-        renderCurrentSlideComponents();
-        var h = ev.indexh;
-        var v = ev.indexv || 0;
-        var slideId = getSlideId(ev.currentSlide, h, v);
-
-        if (ws && ws.readyState === WebSocket.OPEN && token) {
-          ws.send(JSON.stringify({
-            type: 'slide.changed',
-            sessionId: sessionId,
-            payload: {
-              slideId: slideId,
-              horizontalIndex: h,
-              verticalIndex: v,
-              timestamp: new Date().toISOString()
-            }
-          }));
-        }
-      });
+      refreshSessionState(true);
     }
   };
 
   global.RevealAudience = AgoraRevealPlugin;
   global.AgoraRevealSync = {
     init: function() {
-      if (global.Reveal) {
-        if (typeof global.Reveal.registerPlugin === 'function') {
-          global.Reveal.registerPlugin('audience', AgoraRevealPlugin);
-        } else if (typeof global.Reveal.on === 'function') {
-          global.Reveal.on('ready', function() {
-            AgoraRevealPlugin.init(global.Reveal);
-          });
-          if (global.Reveal.isReady && global.Reveal.isReady()) {
-            AgoraRevealPlugin.init(global.Reveal);
-          }
-        }
-      }
+      var deck = global.Reveal;
+      if (!deck || typeof deck.on !== 'function' || initialized) return;
+      if (deck.isReady && deck.isReady()) AgoraRevealPlugin.init(deck);
+      else deck.on('ready', function() { AgoraRevealPlugin.init(deck); });
     }
   };
 
@@ -2012,7 +2046,7 @@ export function renderAgoraRevealPluginJs(): string {
  */
 export function injectAgoraRevealPlugin(html: string): string {
   const injection = `<!-- Agora Reveal.js Audience Synchronization Plugin -->
-<script src="/assets/agora-reveal-plugin.js"></script>
+<script src="/assets/agora-reveal-plugin.js?v=5"></script>
 <script>
   if (typeof window !== 'undefined' && window.AgoraRevealSync) {
     window.AgoraRevealSync.init();
@@ -2168,7 +2202,6 @@ export function renderProjectorDeckPageShell(
         animation: floatUpAndFade 3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
       }
       #poll-overlay,
-      #wordcloud-overlay,
       #qa-overlay {
         position: fixed;
         inset: 0;
@@ -2197,22 +2230,6 @@ export function renderProjectorDeckPageShell(
         border: 1px solid rgba(59, 130, 246, 0.4);
         color: #93c5fd;
         font-size: 1.15rem;
-        font-weight: 700;
-      }
-      .wc-cloud {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.75rem;
-        align-items: baseline;
-        justify-content: center;
-        padding: 1rem 0;
-      }
-      .wc-word {
-        padding: 0.3rem 0.8rem;
-        border-radius: 999px;
-        background: rgba(59, 130, 246, 0.18);
-        border: 1px solid rgba(59, 130, 246, 0.35);
-        color: #e2e8f0;
         font-weight: 700;
       }
       .qa-proj-item {
@@ -2333,17 +2350,6 @@ export function renderProjectorDeckPageShell(
       </div>
     </div>
 
-    <div id="wordcloud-overlay" role="dialog" aria-modal="true" aria-labelledby="wc-modal-title">
-      <div class="poll-modal-card">
-        <div class="poll-modal-header">
-          <h2 id="wc-modal-title" class="poll-modal-title">Live Word Cloud</h2>
-          <button id="btn-close-wc" class="poll-close-btn" aria-label="Close word cloud">&times;</button>
-        </div>
-        <div id="wc-modal-cloud" class="wc-cloud"></div>
-        <footer id="wc-modal-footer" class="poll-modal-footer">Submissions: 0</footer>
-      </div>
-    </div>
-
     <div id="qa-overlay" role="dialog" aria-modal="true" aria-labelledby="qa-modal-title">
       <div class="poll-modal-card">
         <div class="poll-modal-header">
@@ -2367,10 +2373,6 @@ export function renderProjectorDeckPageShell(
       const pollOptionsEl = document.getElementById('poll-modal-options');
       const pollFooterEl = document.getElementById('poll-modal-footer');
       const closePollBtn = document.getElementById('btn-close-poll');
-      const wcOverlay = document.getElementById('wordcloud-overlay');
-      const wcTitleEl = document.getElementById('wc-modal-title');
-      const wcCloudEl = document.getElementById('wc-modal-cloud');
-      const wcFooterEl = document.getElementById('wc-modal-footer');
       const qaOverlay = document.getElementById('qa-overlay');
       const qaListEl = document.getElementById('qa-modal-list');
       let liveQuestions = [];
@@ -2385,7 +2387,6 @@ export function renderProjectorDeckPageShell(
       }
 
       closePollBtn.addEventListener('click', () => { pollOverlay.style.display = 'none'; });
-      document.getElementById('btn-close-wc').addEventListener('click', () => { wcOverlay.style.display = 'none'; });
       document.getElementById('btn-close-qa').addEventListener('click', () => { qaOverlay.style.display = 'none'; });
       document.getElementById('btn-toggle-qa').addEventListener('click', () => {
         qaOverlay.style.display = qaOverlay.style.display === 'grid' ? 'none' : 'grid';
@@ -2429,29 +2430,6 @@ export function renderProjectorDeckPageShell(
         pollOverlay.style.display = 'grid';
       }
 
-      function renderWordCloudOverlay(wc) {
-        if (!wc) return;
-        if (wc.status === 'closed' && (!wc.terms || wc.terms.length === 0)) {
-          wcOverlay.style.display = 'none';
-          return;
-        }
-        wcTitleEl.textContent = wc.prompt || 'Live Word Cloud';
-        wcFooterEl.textContent = 'Submissions: ' + (wc.totalSubmissions || 0) + (wc.status === 'closed' ? ' (Closed)' : '');
-        const terms = wc.terms || [];
-        if (terms.length === 0) {
-          wcCloudEl.innerHTML = '<p style="color: var(--color-muted);">Waiting for audience submissions...</p>';
-        } else {
-          const maxCount = Math.max(1, terms[0].count || 1);
-          wcCloudEl.innerHTML = terms.slice(0, 24).map((t) => {
-            const scale = 1 + (t.count / maxCount) * 1.15;
-            return '<span class="wc-word" style="font-size: ' + scale.toFixed(2) + 'rem;">' + esc(t.term) + ' (' + t.count + ')</span>';
-          }).join('');
-        }
-        if (wc.status === 'open' || (wc.totalSubmissions || 0) > 0) {
-          wcOverlay.style.display = 'grid';
-        }
-      }
-
       function renderQaOverlay() {
         const pending = liveQuestions.filter((q) => q.status !== 'dismissed');
         qaCountEl.textContent = String(pending.length);
@@ -2476,10 +2454,6 @@ export function renderProjectorDeckPageShell(
           if (Array.isArray(data.questions)) {
             liveQuestions = data.questions;
             renderQaOverlay();
-          }
-          if (Array.isArray(data.activeWordClouds)) {
-            const openWc = data.activeWordClouds.find((w) => w.status === 'open');
-            if (openWc) renderWordCloudOverlay(openWc);
           }
         })
         .catch(() => {});
@@ -2548,11 +2522,9 @@ export function renderProjectorDeckPageShell(
             } else if (event.type === 'reaction.added' && event.payload) {
               spawnReaction(event.payload.reaction);
             } else if (event.type === 'poll.results') {
-              if (event.payload && event.payload.resultsRevealed) {
+              if (event.payload && event.payload.resultsRevealed && !String(event.payload.pollId).startsWith('deck-poll-')) {
                 renderPollResults(event.payload);
               }
-            } else if (event.type === 'wordcloud.updated' && event.payload) {
-              renderWordCloudOverlay(event.payload);
             } else if (event.type === 'question.submitted' && event.payload) {
               liveQuestions = liveQuestions.filter((q) => q.id !== event.payload.id).concat(event.payload);
               renderQaOverlay();
