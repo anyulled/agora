@@ -3640,4 +3640,192 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(devAdminHtml).toContain('const localDevToken = "agora-admin-secret-token";');
     expect(devAdminHtml).toContain('normalizeAdminToken');
   });
+
+  it('enforces Cloudflare Access RS256 JWT verification and split-subdomain routing for admin.agora-room.dev', async () => {
+    const keyPair = await crypto.subtle.generateKey(
+      {
+        name: 'RSASSA-PKCS1-v1_5',
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: 'SHA-256',
+      },
+      true,
+      ['sign', 'verify'],
+    );
+    const publicJwk = (await crypto.subtle.exportKey('jwk', keyPair.publicKey)) as JsonWebKey & {
+      kid?: string;
+    };
+    publicJwk.kid = 'cf-access-kid-1';
+
+    const toBase64Url = (bytes: Uint8Array) =>
+      Buffer.from(bytes)
+        .toString('base64')
+        .replaceAll('+', '-')
+        .replaceAll('/', '_')
+        .replaceAll('=', '');
+
+    const signJwt = async (payload: Record<string, unknown>, kid = 'cf-access-kid-1') => {
+      const enc = new TextEncoder();
+      const headerB64 = toBase64Url(enc.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid })));
+      const payloadB64 = toBase64Url(enc.encode(JSON.stringify(payload)));
+      const signingInput = `${headerB64}.${payloadB64}`;
+      const sig = await crypto.subtle.sign(
+        'RSASSA-PKCS1-v1_5',
+        keyPair.privateKey,
+        enc.encode(signingInput),
+      );
+      return `${signingInput}.${toBase64Url(new Uint8Array(sig))}`;
+    };
+
+    const teamDomain = 'agora-room.cloudflareaccess.com';
+    const aud = '93bf3a5a168938684b852691c9390b5647fc784cbf269b8221c76a4ee57c849c';
+    const accessEnv = {
+      ENVIRONMENT: 'production',
+      PUBLIC_ORIGIN: 'https://agora-room.dev',
+      ADMIN_ORIGIN: 'https://admin.agora-room.dev',
+      CF_ACCESS_TEAM_DOMAIN: teamDomain,
+      CF_ACCESS_AUD: aud,
+    };
+
+    const accessApp = createAgoraWorkerApp({
+      jwksFetch: async (input) => {
+        const reqUrl =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (reqUrl === `https://${teamDomain}/cdn-cgi/access/certs`) {
+          return new Response(JSON.stringify({ keys: [publicJwk] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response('Not found', { status: 404 });
+      },
+    });
+
+    // 1. Split-subdomain redirects
+    const pubAdminRedirect = await accessApp.fetch(
+      new Request('https://agora-room.dev/admin?tab=decks'),
+      accessEnv,
+    );
+    expect(pubAdminRedirect.status).toBe(302);
+    expect(pubAdminRedirect.headers.get('location')).toBe(
+      'https://admin.agora-room.dev/admin?tab=decks',
+    );
+
+    const adminRootRedirect = await accessApp.fetch(
+      new Request('https://admin.agora-room.dev/'),
+      accessEnv,
+    );
+    expect(adminRootRedirect.status).toBe(302);
+    expect(adminRootRedirect.headers.get('location')).toBe('https://admin.agora-room.dev/admin');
+
+    // Public landing page on agora-room.dev remains open without Access JWT
+    const pubHome = await accessApp.fetch(new Request('https://agora-room.dev/'), accessEnv);
+    expect(pubHome.status).toBe(200);
+
+    // 2. Reject missing/invalid JWT and reject default dev token in Cloudflare Access mode
+    const unauthAdmin = await accessApp.fetch(
+      new Request('https://admin.agora-room.dev/admin'),
+      accessEnv,
+    );
+    expect(unauthAdmin.status).toBe(401);
+
+    const defaultTokenBypassAttempt = await accessApp.fetch(
+      new Request('https://admin.agora-room.dev/api/v1/presentations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-token': 'agora-admin-secret-token',
+        },
+        body: JSON.stringify({ title: 'Bypass Attempt' }),
+      }),
+      accessEnv,
+    );
+    expect(defaultTokenBypassAttempt.status).toBe(401);
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const wrongAudJwt = await signJwt({
+      iss: `https://${teamDomain}`,
+      aud: ['wrong-aud'],
+      exp: nowSec + 3600,
+      email: 'anyulled@gmail.com',
+    });
+    const wrongAudRes = await accessApp.fetch(
+      new Request('https://admin.agora-room.dev/admin', {
+        headers: { 'Cf-Access-Jwt-Assertion': wrongAudJwt },
+      }),
+      accessEnv,
+    );
+    expect(wrongAudRes.status).toBe(401);
+
+    // 3. Valid Cloudflare Access JWT grants seamless access to /admin, /admin/editor/:id, and admin APIs
+    const validJwt = await signJwt({
+      iss: `https://${teamDomain}`,
+      aud: [aud],
+      exp: nowSec + 3600,
+      nbf: nowSec - 10,
+      sub: 'user-123',
+      email: 'anyulled@gmail.com',
+    });
+
+    const authedAdminRes = await accessApp.fetch(
+      new Request('https://admin.agora-room.dev/admin', {
+        headers: { 'Cf-Access-Jwt-Assertion': validJwt },
+      }),
+      accessEnv,
+    );
+    expect(authedAdminRes.status).toBe(200);
+    const authedAdminHtml = await authedAdminRes.text();
+    expect(authedAdminHtml).toContain('Signed in via Cloudflare Access as');
+    expect(authedAdminHtml).toContain('anyulled@gmail.com');
+    expect(authedAdminHtml).toContain('const publicOrigin = "https://agora-room.dev";');
+
+    const createdPres = await accessApp
+      .fetch(
+        new Request('https://admin.agora-room.dev/api/v1/presentations', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Cf-Access-Jwt-Assertion': validJwt,
+          },
+          body: JSON.stringify({ title: 'Access Protected Deck' }),
+        }),
+        accessEnv,
+      )
+      .then((r) => {
+        expect(r.status).toBe(201);
+        return r.json() as Promise<Presentation>;
+      });
+
+    const editorRes = await accessApp.fetch(
+      new Request(`https://admin.agora-room.dev/admin/editor/${createdPres.id}`, {
+        headers: { 'Cf-Access-Jwt-Assertion': validJwt },
+      }),
+      accessEnv,
+    );
+    expect(editorRes.status).toBe(200);
+    const editorHtml = await editorRes.text();
+    expect(editorHtml).toContain('anyulled@gmail.com');
+    expect(editorHtml).toContain(`https://agora-room.dev/deck/${createdPres.id}/index.html`);
+
+    const launchedSess = await accessApp
+      .fetch(
+        new Request(
+          `https://admin.agora-room.dev/api/v1/presentations/${createdPres.id}/sessions`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Cf-Access-Jwt-Assertion': validJwt,
+            },
+            body: JSON.stringify({ status: 'live' }),
+          },
+        ),
+        accessEnv,
+      )
+      .then((r) => {
+        expect(r.status).toBe(201);
+        return r.json() as Promise<PresentationSession>;
+      });
+    expect(launchedSess.audienceUrl).toBe(`https://agora-room.dev/audience/${launchedSess.id}`);
+  });
 });
