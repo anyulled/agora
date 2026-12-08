@@ -88,7 +88,8 @@
         "vitest run apps/admin/src/__tests__/admin.test.ts",
         "vitest run apps/presenter/src/__tests__/presenter.test.ts",
         "vitest run tests/integration/cloudflare-emulation.test.ts",
-        "vitest run tests/integration/worker-api.test.ts"
+        "vitest run tests/integration/worker-api.test.ts",
+        "pnpm run test:e2e"
       ],
       "evidence": [
         {
@@ -136,9 +137,21 @@
           "target": "Live Admin launch, audience join and question submission, projector Q&A, and attendee Follow over Cloudflare Durable Objects",
           "timestamp": "2026-12-08T19:56:27Z",
           "result": "passed"
+        },
+        {
+          "type": "local_smoke",
+          "target": "Ego Browser: landing assets and layout at 1440, 768, 667, and 375 px; keyboard skip and feature navigation; Admin link; whitespace error and normalized join routes",
+          "timestamp": "2026-12-08T22:09:28Z",
+          "result": "passed"
+        },
+        {
+          "type": "local_smoke",
+          "target": "Ego Browser: refreshed landing at 1440, 768 and 375 px; sample poll, feature navigation and full join URL",
+          "timestamp": "2026-12-08T23:11:14Z",
+          "result": "passed"
         }
       ],
-      "notes": "Includes scheduled -> live -> completed lifecycle, Durable Object SQLite persistence (session_state, participants, _do_kv), WebSocket reconnect state restoration, Admin/Presenter QR code & join URL rendering, and OpenAPI 3.1.0 endpoint documentation. The public homepage accepts session codes and join links and links to the configured Admin portal."
+      "notes": "Includes scheduled -> live -> completed lifecycle, Durable Object SQLite persistence (session_state, participants, _do_kv), WebSocket reconnect state restoration, Admin/Presenter QR code & join URL rendering, and OpenAPI 3.1.0 endpoint documentation. The public homepage uses a high-contrast feature showcase and sample poll results to introduce deck preparation, live delivery, audience participation, and downloads. It accepts session codes and join links and links to the configured Admin portal."
     },
     {
       "id": "SPEC-003",

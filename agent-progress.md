@@ -932,3 +932,12 @@
 - Created the Agora logo and favicon from a shared mark inspired by a speaker and rows of attendees. Added both assets to the Worker and local development server.
 - Verified local asset responses and the Admin favicon declaration. Inspected the rendered landing logo at 1440×900 and 375×812 and the favicon at 16×16. Canonical verification passed 240 tests and E2E passed.
 - Deployed Worker 2a5f2609-04b9-4568-a749-2bd6eb3c3efb. Both production SVGs matched the repository assets byte for byte. Verified the visible logo on the production homepage and the favicon beside the Agora tab title in Chrome.
+
+### Landing feature showcase — 2026-12-08T22:08:26+00:00
+- Reworked the public landing page around the join form and four stages of using Agora, reusing the existing event photo and branding. Startup E2E passed. Canonical startup stopped at ESLint errors in ignored local skill scripts.
+- Verified locally in Chromium at 1440×900, 768×1024, 667×375, and 375×812 with reduced motion. All four chapter links resolve to page sections. Checked keyboard skip navigation, Admin links, empty input feedback, and redirects from a session code and full join URL.
+- Typecheck, format, scoped ESLint, all 240 tests, standalone E2E, and the victory detector passed. Final `./init.sh` reproduced the local skill-script ESLint failure after passing the harness and emulator checks.
+
+### Landing visual refinement — 2026-12-08T23:07:56+00:00
+- Restyled the landing page with an off-white hero, saturated indigo showcase, distinct feature colors, and sample poll results. Startup E2E passed. Canonical baseline reproduced local skill-script ESLint errors.
+- Verified the revised landing at 1440, 768, and 375 px, then followed the feature link and submitted a full join URL against the Agora local server. Typecheck, format, scoped ESLint, all 240 tests, and the victory detector passed.
