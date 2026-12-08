@@ -70,6 +70,7 @@ import {
   renderAdminPageShell,
   renderAgoraRevealPluginJs,
   renderAudiencePageShell,
+  renderAudienceSessionNotFoundPage,
   renderLandingPageShell,
   renderProjectorDeckPageShell,
 } from './web-shells';
@@ -2787,7 +2788,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions) {
       const sessionId = audiencePageMatch[1]!;
       const session = await hydrateSessionFromDO(env, sessionId);
       if (!session) {
-        return errorResponse('Session not found', 404);
+        return htmlResponse(renderAudienceSessionNotFoundPage(), 404);
       }
       return htmlResponse(renderAudiencePageShell(sessionId));
     }
