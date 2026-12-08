@@ -74,7 +74,7 @@
           "result": "passed"
         }
       ],
-      "notes": "Revalidates cached presentation metadata when its revision hash changes. Includes D1 SQLite persistence, slide_metadata view, deterministic SHA-256 revision hashing, PUT/PATCH CRUD, R2/D1 stale asset invalidation, ZIP deck ingestion, automatic 2D slide parsing, and deck asset serving with RevealAudience plugin injection."
+      "notes": "Revalidates cached presentation metadata when its revision hash changes and validates slide interaction metadata. Includes D1 SQLite persistence, slide_metadata view, deterministic SHA-256 revision hashing, PUT/PATCH CRUD, R2/D1 stale asset invalidation, ZIP deck ingestion, automatic 2D slide parsing, and deck asset serving with RevealAudience plugin injection."
     },
     {
       "id": "SPEC-002",

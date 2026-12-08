@@ -191,6 +191,13 @@ class RateLimiter {
   }
 }
 
+interface SocketMessage {
+  id?: string;
+  type?: string;
+  token?: string;
+  payload?: Record<string, unknown>;
+}
+
 export class SessionCoordinatorDO {
   private sockets = new Set<WebSocket>();
   private socketTokens = new Map<WebSocket, string | null>();
@@ -267,165 +274,144 @@ export class SessionCoordinatorDO {
     overrideToken?: string | null,
     env?: WorkerEnv,
   ): boolean {
-    let parsed: {
-      id?: string;
-      type?: string;
-      token?: string;
-      payload?: Record<string, unknown>;
-    } | null = null;
-
+    let parsed: SocketMessage | null;
     try {
       parsed = JSON.parse(rawMessage);
     } catch {
       return false;
     }
-
     if (!parsed || typeof parsed !== 'object') return false;
 
-    if (parsed.type === 'slide.changed') {
-      const expectedToken = this.store.presenterTokens.get(this.sessionId);
-      const candidateToken =
-        overrideToken ??
-        (typeof parsed.token === 'string' ? parsed.token : null) ??
-        this.socketTokens.get(ws) ??
-        null;
+    const candidateToken =
+      overrideToken ??
+      (typeof parsed.token === 'string' ? parsed.token : null) ??
+      this.socketTokens.get(ws) ??
+      null;
 
-      if (!expectedToken || !candidateToken || candidateToken !== expectedToken) {
-        const errorEvent: RealtimeEvent<{ code: string; message: string }> = {
-          id: generateSecureId('evt-err'),
-          type: 'error',
-          sessionId: this.sessionId,
-          timestamp: new Date().toISOString(),
-          payload: {
-            code: 'UNAUTHORIZED_NAVIGATION',
-            message: 'Unauthorized: Presenter authentication required',
-          },
-        };
-        try {
-          if (ws.readyState === undefined || ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify(errorEvent));
-          }
-        } catch {
-          // Ignore send error
-        }
+    switch (parsed.type) {
+      case 'slide.changed':
+        return this.handleSlideChanged(ws, parsed, candidateToken, env);
+      case 'reaction.added':
+        return this.handleReaction(ws, parsed, candidateToken);
+      default:
         return false;
-      }
-
-      const session = this.store.sessions.get(this.sessionId);
-      if (!session || session.status !== 'live') {
-        return false;
-      }
-
-      const payload = parsed.payload ?? {};
-      const slideId = typeof payload.slideId === 'string' ? payload.slideId.trim() : '';
-      if (!slideId) return false;
-
-      const horizontalIndex =
-        typeof payload.horizontalIndex === 'number' ? payload.horizontalIndex : 0;
-      const verticalIndex = typeof payload.verticalIndex === 'number' ? payload.verticalIndex : 0;
-      const timestamp =
-        typeof payload.timestamp === 'string' ? payload.timestamp : new Date().toISOString();
-
-      const changed = session.currentSlideId !== slideId;
-      session.currentSlideId = slideId;
-      // SPEC-003: Backward slide navigation maintains previously revealed slide status
-      if (!session.revealedSlideIds.includes(slideId)) {
-        session.revealedSlideIds.push(slideId);
-      }
-
-      const presentation = this.store.presentations.get(session.presentationId);
-      if (presentation?.endingSlideId === slideId && !session.pdfDownloadUnlocked) {
-        session.pdfDownloadUnlocked = true;
-      }
-
-      const eventId =
-        typeof parsed.id === 'string' && parsed.id ? parsed.id : generateSecureId('evt');
-
-      this.broadcast({
-        id: eventId,
-        type: 'slide.changed',
-        sessionId: this.sessionId,
-        timestamp,
-        payload: {
-          slideId,
-          horizontalIndex,
-          verticalIndex,
-          timestamp,
-          revealedSlideIds: session.revealedSlideIds,
-        },
-      });
-      if (changed) this.onSlideChanged?.(session, env);
-      return true;
     }
+  }
 
-    if (parsed.type === 'reaction.added') {
-      const candidateToken =
-        overrideToken ??
-        (typeof parsed.token === 'string' ? parsed.token : null) ??
-        this.socketTokens.get(ws) ??
-        null;
-
-      const session = this.store.sessions.get(this.sessionId);
-      if (!session || session.status !== 'live') {
-        return false;
+  private sendSocketError(ws: WebSocket, code: string, message: string): false {
+    const event: RealtimeEvent<{ code: string; message: string }> = {
+      id: generateSecureId('evt-err'),
+      type: 'error',
+      sessionId: this.sessionId,
+      timestamp: new Date().toISOString(),
+      payload: { code, message },
+    };
+    try {
+      if (ws.readyState === undefined || ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(event));
       }
-
-      const participantKey = candidateToken ?? 'anonymous';
-      if (!this.reactionRateLimiter.check(`react:${participantKey}`, 10, 1000)) {
-        const errorEvent: RealtimeEvent<{ code: string; message: string }> = {
-          id: generateSecureId('evt-err'),
-          type: 'error',
-          sessionId: this.sessionId,
-          timestamp: new Date().toISOString(),
-          payload: {
-            code: 'RATE_LIMIT_EXCEEDED',
-            message: 'Reaction rate limit exceeded. Please slow down.',
-          },
-        };
-        try {
-          if (ws.readyState === undefined || ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify(errorEvent));
-          }
-        } catch {
-          // Ignore
-        }
-        return false;
-      }
-
-      const payload = parsed.payload ?? {};
-      const slideId = typeof payload.slideId === 'string' ? payload.slideId.trim() : '';
-      const reaction = payload.reaction as Reaction;
-
-      if (!slideId || !reaction || !ALLOWED_REACTIONS.includes(reaction)) {
-        return false;
-      }
-
-      if (!session.revealedSlideIds.includes(slideId)) {
-        const errorEvent: RealtimeEvent<{ code: string; message: string }> = {
-          id: generateSecureId('evt-err'),
-          type: 'error',
-          sessionId: this.sessionId,
-          timestamp: new Date().toISOString(),
-          payload: {
-            code: 'SLIDE_NOT_REVEALED',
-            message: 'Cannot react to unrevealed slide',
-          },
-        };
-        try {
-          if (ws.readyState === undefined || ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify(errorEvent));
-          }
-        } catch {
-          // Ignore
-        }
-        return false;
-      }
-
-      this.recordReaction(slideId, reaction);
-      return true;
+    } catch {
+      // The socket may close while the message is being validated.
     }
-
     return false;
+  }
+
+  private handleSlideChanged(
+    ws: WebSocket,
+    parsed: SocketMessage,
+    candidateToken: string | null,
+    env?: WorkerEnv,
+  ): boolean {
+    const expectedToken = this.store.presenterTokens.get(this.sessionId);
+
+    if (!expectedToken || !candidateToken || candidateToken !== expectedToken) {
+      return this.sendSocketError(
+        ws,
+        'UNAUTHORIZED_NAVIGATION',
+        'Unauthorized: Presenter authentication required',
+      );
+    }
+
+    const session = this.store.sessions.get(this.sessionId);
+    if (!session || session.status !== 'live') {
+      return false;
+    }
+
+    const payload = parsed.payload ?? {};
+    const slideId = typeof payload.slideId === 'string' ? payload.slideId.trim() : '';
+    if (!slideId) return false;
+
+    const horizontalIndex =
+      typeof payload.horizontalIndex === 'number' ? payload.horizontalIndex : 0;
+    const verticalIndex = typeof payload.verticalIndex === 'number' ? payload.verticalIndex : 0;
+    const timestamp =
+      typeof payload.timestamp === 'string' ? payload.timestamp : new Date().toISOString();
+
+    const changed = session.currentSlideId !== slideId;
+    session.currentSlideId = slideId;
+    // SPEC-003: Backward slide navigation maintains previously revealed slide status
+    if (!session.revealedSlideIds.includes(slideId)) {
+      session.revealedSlideIds.push(slideId);
+    }
+
+    const presentation = this.store.presentations.get(session.presentationId);
+    if (presentation?.endingSlideId === slideId && !session.pdfDownloadUnlocked) {
+      session.pdfDownloadUnlocked = true;
+    }
+
+    const eventId =
+      typeof parsed.id === 'string' && parsed.id ? parsed.id : generateSecureId('evt');
+
+    this.broadcast({
+      id: eventId,
+      type: 'slide.changed',
+      sessionId: this.sessionId,
+      timestamp,
+      payload: {
+        slideId,
+        horizontalIndex,
+        verticalIndex,
+        timestamp,
+        revealedSlideIds: session.revealedSlideIds,
+      },
+    });
+    if (changed) this.onSlideChanged?.(session, env);
+    return true;
+  }
+
+  private handleReaction(
+    ws: WebSocket,
+    parsed: SocketMessage,
+    candidateToken: string | null,
+  ): boolean {
+    const session = this.store.sessions.get(this.sessionId);
+    if (!session || session.status !== 'live') {
+      return false;
+    }
+
+    const participantKey = candidateToken ?? 'anonymous';
+    if (!this.reactionRateLimiter.check(`react:${participantKey}`, 10, 1000)) {
+      return this.sendSocketError(
+        ws,
+        'RATE_LIMIT_EXCEEDED',
+        'Reaction rate limit exceeded. Please slow down.',
+      );
+    }
+
+    const payload = parsed.payload ?? {};
+    const slideId = typeof payload.slideId === 'string' ? payload.slideId.trim() : '';
+    const reaction = payload.reaction as Reaction;
+
+    if (!slideId || !reaction || !ALLOWED_REACTIONS.includes(reaction)) {
+      return false;
+    }
+
+    if (!session.revealedSlideIds.includes(slideId)) {
+      return this.sendSocketError(ws, 'SLIDE_NOT_REVEALED', 'Cannot react to unrevealed slide');
+    }
+
+    this.recordReaction(slideId, reaction);
+    return true;
   }
 
   public recordReaction(slideId: string, reaction: Reaction): ReactionCounts {
@@ -816,6 +802,90 @@ function renderProjectorPageShell(sessionId: string): string {
 </html>`;
 }
 
+function ensurePollSchema(doState: SessionState): void {
+  doState.storage.sql.exec(
+    `CREATE TABLE IF NOT EXISTS polls (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      slide_id TEXT NOT NULL,
+      question TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'single',
+      options_json TEXT NOT NULL,
+      rating_scale_json TEXT,
+      status TEXT NOT NULL DEFAULT 'draft',
+      results_revealed INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    )`,
+  );
+  const pollColumns = doState.storage.sql
+    .exec<{ name?: string }>('PRAGMA table_info(polls)')
+    .toArray();
+  if (!pollColumns.some((col) => col.name === 'rating_scale_json')) {
+    doState.storage.sql.exec('ALTER TABLE polls ADD COLUMN rating_scale_json TEXT');
+  }
+  doState.storage.sql.exec(
+    'CREATE INDEX IF NOT EXISTS idx_polls_session_slide ON polls (session_id, slide_id)',
+  );
+  doState.storage.sql.exec(
+    `CREATE TABLE IF NOT EXISTS poll_votes (
+      poll_id TEXT NOT NULL,
+      participant_id TEXT NOT NULL,
+      option_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (poll_id, participant_id)
+    )`,
+  );
+  doState.storage.sql.exec(
+    'CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes (poll_id)',
+  );
+}
+
+function ensureWordCloudSchema(doState: SessionState): void {
+  doState.storage.sql.exec(
+    `CREATE TABLE IF NOT EXISTS wordcloud_prompts (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      slide_id TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL
+    )`,
+  );
+  doState.storage.sql.exec(
+    'CREATE INDEX IF NOT EXISTS idx_wordcloud_prompts_session_slide ON wordcloud_prompts (session_id, slide_id)',
+  );
+  doState.storage.sql.exec(
+    `CREATE TABLE IF NOT EXISTS wordcloud_submissions (
+      id TEXT PRIMARY KEY,
+      prompt_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      slide_id TEXT NOT NULL,
+      participant_id TEXT NOT NULL,
+      raw_term TEXT NOT NULL,
+      normalized_term TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+  );
+  doState.storage.sql.exec(
+    'CREATE INDEX IF NOT EXISTS idx_wordclouds_prompt ON wordcloud_submissions (prompt_id)',
+  );
+}
+
+function buildChoicePollOptions(interaction: {
+  binary?: boolean;
+  multiple?: boolean;
+  options: string[];
+}) {
+  let type: PollType = 'single-choice';
+  if (interaction.binary) type = 'binary';
+  else if (interaction.multiple) type = 'multiple-choice';
+  return {
+    type,
+    options: interaction.options.map((label, index) => ({ id: String(index + 1), label })),
+  };
+}
+
 export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: LiveSessionScope) {
   const adminSecret = options?.adminToken ?? 'agora-admin-secret-token';
   const allowedOrigins = options?.allowedOrigins ?? ['*'];
@@ -831,7 +901,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
     let coord = coordinators.get(sessionId);
     if (!coord) {
       coord = new SessionCoordinatorDO(sessionId, store, allowedOrigins, (session, env) => {
-        persistSessionToDO(env, session);
+        void persistSessionToDO(env, session);
         syncSlideInteractions(env, session);
       });
       coordinators.set(sessionId, coord);
@@ -1252,76 +1322,6 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
     );
   }
 
-  function ensurePollSchema(doState: SessionState): void {
-    doState.storage.sql.exec(
-      `CREATE TABLE IF NOT EXISTS polls (
-        id TEXT PRIMARY KEY,
-        session_id TEXT NOT NULL,
-        slide_id TEXT NOT NULL,
-        question TEXT NOT NULL,
-        type TEXT NOT NULL DEFAULT 'single',
-        options_json TEXT NOT NULL,
-        rating_scale_json TEXT,
-        status TEXT NOT NULL DEFAULT 'draft',
-        results_revealed INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL
-      )`,
-    );
-    const pollColumns = doState.storage.sql
-      .exec<{ name?: string }>('PRAGMA table_info(polls)')
-      .toArray();
-    if (!pollColumns.some((col) => col.name === 'rating_scale_json')) {
-      doState.storage.sql.exec('ALTER TABLE polls ADD COLUMN rating_scale_json TEXT');
-    }
-    doState.storage.sql.exec(
-      'CREATE INDEX IF NOT EXISTS idx_polls_session_slide ON polls (session_id, slide_id)',
-    );
-    doState.storage.sql.exec(
-      `CREATE TABLE IF NOT EXISTS poll_votes (
-        poll_id TEXT NOT NULL,
-        participant_id TEXT NOT NULL,
-        option_id TEXT NOT NULL,
-        session_id TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        PRIMARY KEY (poll_id, participant_id)
-      )`,
-    );
-    doState.storage.sql.exec(
-      'CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes (poll_id)',
-    );
-  }
-
-  function ensureWordCloudSchema(doState: SessionState): void {
-    doState.storage.sql.exec(
-      `CREATE TABLE IF NOT EXISTS wordcloud_prompts (
-        id TEXT PRIMARY KEY,
-        session_id TEXT NOT NULL,
-        slide_id TEXT NOT NULL,
-        prompt TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'open',
-        created_at TEXT NOT NULL
-      )`,
-    );
-    doState.storage.sql.exec(
-      'CREATE INDEX IF NOT EXISTS idx_wordcloud_prompts_session_slide ON wordcloud_prompts (session_id, slide_id)',
-    );
-    doState.storage.sql.exec(
-      `CREATE TABLE IF NOT EXISTS wordcloud_submissions (
-        id TEXT PRIMARY KEY,
-        prompt_id TEXT NOT NULL,
-        session_id TEXT NOT NULL,
-        slide_id TEXT NOT NULL,
-        participant_id TEXT NOT NULL,
-        raw_term TEXT NOT NULL,
-        normalized_term TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      )`,
-    );
-    doState.storage.sql.exec(
-      'CREATE INDEX IF NOT EXISTS idx_wordclouds_prompt ON wordcloud_submissions (prompt_id)',
-    );
-  }
-
   function persistWordCloudPromptToDO(env: WorkerEnv | undefined, prompt: WordCloudPrompt): void {
     const doState = asDO(env, prompt.sessionId);
     if (!doState) return;
@@ -1377,17 +1377,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
         const configuration =
           interaction.kind === 'rating'
             ? { type: 'rating' as const, ...buildRatingPollOptions(interaction.ratingScale) }
-            : {
-                type: interaction.binary
-                  ? ('binary' as const)
-                  : interaction.multiple
-                    ? ('multiple-choice' as const)
-                    : ('single-choice' as const),
-                options: interaction.options.map((label, index) => ({
-                  id: String(index + 1),
-                  label,
-                })),
-              };
+            : buildChoicePollOptions(interaction);
         const poll: PollDefinition = {
           id: generateSecureId('deck-poll'),
           sessionId: session.id,
@@ -1417,7 +1407,24 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
 
   function syncSlideInteractions(env: WorkerEnv | undefined, session: PresentationSession): void {
     const activeSlide = session.status === 'live' ? session.currentSlideId : null;
-    for (const poll of store.polls.get(session.id) ?? []) {
+    syncSlidePolls(env, session.id, activeSlide);
+    for (const cloud of store.wordClouds.get(session.id) ?? []) {
+      if (!cloud.id.startsWith('deck-wc-')) continue;
+      const open = cloud.slideId === activeSlide;
+      if (open === (cloud.status === 'open')) continue;
+
+      cloud.status = open ? 'open' : 'closed';
+      persistWordCloudPromptToDO(env, cloud);
+      broadcastWordCloudUpdate(session, cloud);
+    }
+  }
+
+  function syncSlidePolls(
+    env: WorkerEnv | undefined,
+    sessionId: string,
+    activeSlide: string | null,
+  ): void {
+    for (const poll of store.polls.get(sessionId) ?? []) {
       if (!poll.id.startsWith('deck-poll-')) continue;
       const open = poll.slideId === activeSlide;
       if (open === (poll.status === 'open')) continue;
@@ -1425,7 +1432,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
       poll.status = open ? 'open' : 'closed';
       persistPollToDO(env, poll);
       broadcastRealtimeEvent(
-        session.id,
+        sessionId,
         open ? 'poll.opened' : 'poll.closed',
         open
           ? {
@@ -1441,17 +1448,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
           : { pollId: poll.id, status: 'closed' },
       );
       if (open && poll.resultsRevealed) {
-        broadcastRealtimeEvent(session.id, 'poll.results', buildPollResultsSummary(poll));
+        broadcastRealtimeEvent(sessionId, 'poll.results', buildPollResultsSummary(poll));
       }
-    }
-    for (const cloud of store.wordClouds.get(session.id) ?? []) {
-      if (!cloud.id.startsWith('deck-wc-')) continue;
-      const open = cloud.slideId === activeSlide;
-      if (open === (cloud.status === 'open')) continue;
-
-      cloud.status = open ? 'open' : 'closed';
-      persistWordCloudPromptToDO(env, cloud);
-      broadcastWordCloudUpdate(session, cloud);
     }
   }
 
@@ -1687,16 +1685,12 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
     return session;
   }
 
-  function validatePresentationPayload(
-    body: Partial<Presentation>,
-    isCreate: boolean,
-  ): string | null {
-    if (body.title !== undefined) {
-      if (typeof body.title !== 'string' || sanitizeText(body.title).length === 0) {
-        return 'Invalid presentation payload: title must be a non-empty string';
-      }
-    } else if (isCreate && Object.keys(body).length === 0) {
-      // Allow default fallback only when caller omits title on minimal create, unless explicitly invalid
+  function validatePresentationPayload(body: Partial<Presentation>): string | null {
+    if (
+      body.title !== undefined &&
+      (typeof body.title !== 'string' || sanitizeText(body.title).length === 0)
+    ) {
+      return 'Invalid presentation payload: title must be a non-empty string';
     }
     if (body.status !== undefined && body.status !== 'draft' && body.status !== 'published') {
       return "Invalid presentation payload: status must be 'draft' or 'published'";
@@ -1893,7 +1887,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
       .first<Record<string, unknown>>();
     if (!row) return null;
     const slug = typeof row.slug === 'string' ? row.slug : undefined;
-    const revisionHash = row.revision_hash ? String(row.revision_hash) : undefined;
+    const revisionHash = typeof row.revision_hash === 'string' ? row.revision_hash : undefined;
     if (inMem && inMem.revision === row.revision && inMem.revisionHash === revisionHash) {
       inMem.slug = slug;
       return inMem;
@@ -1912,9 +1906,10 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
       verticalIndex: Number(r.vertical_index),
       order: Number(r.slide_order),
       isQaSlide: Boolean(r.is_qa_slide),
-      interaction: r.interaction_json
-        ? normalizeSlideInteraction(JSON.parse(String(r.interaction_json)))
-        : undefined,
+      interaction:
+        typeof r.interaction_json === 'string' && r.interaction_json
+          ? normalizeSlideInteraction(JSON.parse(r.interaction_json))
+          : undefined,
     }));
 
     const branding = JSON.parse(
@@ -2337,7 +2332,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
         return errorResponse('Invalid JSON request body', 400);
       }
       const body = rawBody as Partial<Presentation>;
-      const validationErr = validatePresentationPayload(body, true);
+      const validationErr = validatePresentationPayload(body);
       if (validationErr) {
         return errorResponse(validationErr, 400);
       }
@@ -2844,7 +2839,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
         return errorResponse('Invalid JSON request body', 400);
       }
       const body = rawBody as Partial<Presentation>;
-      const validationErr = validatePresentationPayload(body, false);
+      const validationErr = validatePresentationPayload(body);
       if (validationErr) {
         return errorResponse(validationErr, 400);
       }
@@ -4551,7 +4546,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
 
 export class SessionDurableObject {
   private readonly app: ReturnType<typeof createAgoraWorkerApp>;
-  private readonly ready: Promise<PresentationSession | null>;
+  private readonly id: string;
+  private ready?: Promise<PresentationSession | null>;
 
   constructor(
     ctx: LiveSessionContext,
@@ -4559,6 +4555,7 @@ export class SessionDurableObject {
   ) {
     const id = ctx.id.name;
     if (!id) throw new Error('Expected a named live session object');
+    this.id = id;
     ctx.storage.sql.exec(LIVE_SESSION_SCHEMA);
     this.app = createAgoraWorkerApp(
       { adminToken: env.ADMIN_TOKEN },
@@ -4567,10 +4564,10 @@ export class SessionDurableObject {
         state: { storage: ctx.storage },
       },
     );
-    this.ready = this.app.hydrateSessionFromDO(env, id);
   }
 
   async fetch(request: Request): Promise<Response> {
+    this.ready ??= this.app.hydrateSessionFromDO(this.env, this.id);
     await this.ready;
     return this.app.fetch(request, this.env);
   }

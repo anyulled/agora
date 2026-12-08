@@ -105,45 +105,56 @@ export function normalizeSlideInteraction(value: unknown): SlideInteraction | un
   const clean = stripHtmlFromText(question).trim();
   if (!clean || clean.length > 280) return undefined;
 
-  if (kind === 'rating' && ratingScale && typeof ratingScale === 'object') {
-    const { min, max, minLabel, maxLabel } = ratingScale as Record<string, unknown>;
-    if (typeof min !== 'number' || typeof max !== 'number') return undefined;
-    try {
-      const built = buildRatingPollOptions({
-        min,
-        max,
-        minLabel: typeof minLabel === 'string' ? stripHtmlFromText(minLabel).trim() : undefined,
-        maxLabel: typeof maxLabel === 'string' ? stripHtmlFromText(maxLabel).trim() : undefined,
-      });
-      if (built.options.every((option) => (option.label?.length ?? 0) <= 120)) {
-        return { kind, question: clean, ratingScale: built.ratingScale };
-      }
-    } catch {
-      return undefined;
-    }
-  }
+  if (kind === 'rating') return normalizeRatingInteraction(clean, ratingScale);
+  if (kind === 'poll') return normalizeChoiceInteraction(clean, options, multiple, binary);
+  return undefined;
+}
 
-  if (kind === 'poll' && Array.isArray(options)) {
-    const labels = options.map((option) =>
-      typeof option === 'string' ? stripHtmlFromText(option).trim() : '',
-    );
-    if (
-      labels.length >= 2 &&
-      labels.length <= 10 &&
-      (binary !== true || labels.length === 2) &&
-      labels.every((label) => label.length > 0 && label.length <= 120) &&
-      new Set(labels.map((label) => label.toLowerCase())).size === labels.length
-    ) {
-      return {
-        kind,
-        question: clean,
-        options: labels,
-        multiple: binary !== true && multiple === true,
-        ...(binary === true && { binary: true }),
-      };
+function normalizeRatingInteraction(
+  question: string,
+  value: unknown,
+): SlideInteraction | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { min, max, minLabel, maxLabel } = value as Record<string, unknown>;
+  if (typeof min !== 'number' || typeof max !== 'number') return undefined;
+  try {
+    const built = buildRatingPollOptions({
+      min,
+      max,
+      minLabel: typeof minLabel === 'string' ? stripHtmlFromText(minLabel).trim() : undefined,
+      maxLabel: typeof maxLabel === 'string' ? stripHtmlFromText(maxLabel).trim() : undefined,
+    });
+    if (built.options.every((option) => (option.label?.length ?? 0) <= 120)) {
+      return { kind: 'rating', question, ratingScale: built.ratingScale };
     }
+  } catch {
+    return undefined;
   }
   return undefined;
+}
+
+function normalizeChoiceInteraction(
+  question: string,
+  options: unknown,
+  multiple: unknown,
+  binary: unknown,
+): SlideInteraction | undefined {
+  if (!Array.isArray(options)) return undefined;
+  const labels = options.map((option) =>
+    typeof option === 'string' ? stripHtmlFromText(option).trim() : '',
+  );
+  if (labels.length < 2 || labels.length > 10 || (binary === true && labels.length !== 2)) {
+    return undefined;
+  }
+  if (labels.some((label) => !label || label.length > 120)) return undefined;
+  if (new Set(labels.map((label) => label.toLowerCase())).size !== labels.length) return undefined;
+  return {
+    kind: 'poll',
+    question,
+    options: labels,
+    multiple: binary !== true && multiple === true,
+    ...(binary === true && { binary: true }),
+  };
 }
 
 function readSlideInteraction(tag: string): SlideInteraction | undefined {
