@@ -854,6 +854,73 @@
 ### Session 050 — 2026-12-08T18:33:00Z
 - Set the two production presentation slugs to `disenando-bizum` and `why-we-cling-to-chaos`. Both URLs returned HTTP 200 after redirecting to their index pages, and each response matched its original deck URL byte-for-byte. The startup baseline passed all 238 tests.
 
+### Session 051 — 2026-12-08
+- Started slide-authored interaction refactor under SPEC-021. Baseline `./init.sh` (238 tests) and `pnpm run test:e2e` passed before edits.
+- Added persisted deck interaction metadata and a shared session lifecycle for HTTP and WebSocket navigation.
+- Added the Audience interaction control to Deck Studio with per-slide poll options, word-cloud prompts, and Q&A.
+- Connected the synchronized deck and audience views to slide-scoped activity, including inline poll and word-cloud rendering on the deck.
+- Documented the slide configuration in OpenAPI and added D1 migration support for new and existing local databases.
+- Added a regression covering Studio save/load, scheduled and live startup, HTTP and WebSocket navigation, revisits, response isolation, and restart persistence.
+- Added a synchronized presenter deck link to Studio launch, blocked launch when saving fails, and added an in-deck poll results control.
+- Extended slide authoring to cover binary and rating polls, reusing rating option generation from the live poll API.
+- Verified live navigation in browser with Studio-authored poll, word-cloud and Q&A slides. Confirmed a submitted word and question appeared on the synchronized deck.
+- Browser walkthrough passed from Studio launch through an attendee vote, presenter-deck reveal, a late-joining projector, live word-cloud and Q&A updates, and navigation to a vertical rating slide.
+- The full suite passed 239 tests. Updated SPEC-008, SPEC-010 and SPEC-021 with the interaction lifecycle and verification evidence.
+- Final `./init.sh` and `pnpm run verify` both exited 0 with 239 tests across 15 files. All three victory layers passed. Applied the migration chain to a SQLite fixture and verified an existing slide survived and accepted interaction metadata.
+
+### Session 052 — 2026-12-08T18:59:23Z
+- Replaced the audience route’s missing-session JSON with an accessible HTML 404 and a link back to the join form. The session API still returns JSON for missing sessions.
+- Reproduced the content-type mismatch with the Worker integration test. The complete Worker integration suite and E2E test passed after the fix.
+
 ### Audience 404 deployment — 2026-12-08T19:06:47Z
 - Deployed Worker version `4e848def-78d6-4113-b4a0-3941edf56094` from the last production source plus the audience 404 fix.
 - Verified `/audience/cling-to-chaos-javacro` returns HTTP 404 HTML with the missing-session heading and join link. The join form returned HTTP 200 and the session API returned HTTP 404 JSON. Worker integration and E2E tests passed.
+
+### Session 053 — 2026-12-08T19:37:34Z
+- Routed Admin, Deck Studio and legacy presenter links to the authenticated projector, with a read-only public mirror. Added keyboard navigation, the Q&A panel, the right-side Q shortcut for the join QR, and session completion. The projector has no manual poll or word-cloud controls.
+- A browser walkthrough verified Q and Escape with focus in the deck, synchronized slide changes and reload recovery, showing and hiding a question, marking it answered, and completing a live session.
+- Final verification: ./init.sh and pnpm run verify passed all 239 tests. All three victory layers passed.
+
+### Projector deployment — 2026-12-08T19:41:01Z
+- Applied D1 migration 0003 and deployed Worker version `3863656b-8acb-47f2-a5c7-75b5a5538603`. The homepage and migrated deck respond on the public domain. The local baseline passed all 239 tests, and the E2E suite passed. Live Admin launch verification awaits Cloudflare Access sign-in.
+
+### Projector production verification — 2026-12-08T19:50:20Z
+- Verified Admin Start Live Session opens the authenticated projector directly. Q toggles the QR panel, ArrowRight changes the projected slide, and the Q&A panel opens.
+- Production session reads returned HTTP 404, and the test session completion request returned HTTP 403. The Worker session persistence helper relies on the emulator-only namespace method getState. Audience synchronization and Q&A data remain unverified in production.
+
+### Production live-session persistence — 2026-12-08T19:56:27Z
+- Routed creation, live HTTP requests, the presenter/projector/audience pages, and WebSockets to the same named Cloudflare SQLite Durable Object. The emulator and production now use the same live-session schema.
+- The named-object regression passed. In the local Cloudflare runtime a question and slide position survived a reload, and the attendee WebSocket received the presenter slide change. The full verification suite passed all 240 tests and all three victory checks.
+- Deployed Worker `badd3b4f-ae44-4189-8ab6-49ee6ffed0c6`. In production, Admin launched the projector, an attendee joined and submitted a question, Q&A loaded and displayed it, Q toggled the QR panel, and an arrow key advanced the attendee in Follow mode. Ended the test session with HTTP 200.
+
+### Inline presenter word cloud — 2026-12-08T20:52:45Z
+- Presenter stage renders a session-created cloud on its slide when no authored cloud takes precedence. Versioned the deck script URL to refresh browser caches.
+- Deployed Worker `841e8a7f-04b1-4ed6-b8d7-04939ff8a2f2`. A separate production browser preview confirmed that Identify functional requirements displays all five submissions inline without moving the live session. All 240 tests and E2E passed.
+
+### Projector shortcuts — 2026-12-08T20:54:55Z
+- Assigned Q to Q&A and J to the right-side join QR panel. Replaced the End session text with a labeled stop icon, retaining its confirmation.
+- Verified both shortcuts in a browser with focus in Reveal.js, confirmed J did not move the deck, and tested the End session confirmation. The Worker integration suite passed.
+- Deployed Worker 451fde41-9ad1-473e-9e23-c2f7ff88d039. Verified the new controls in the production response after Cloudflare updated the active session. The session remained live and full verification passed 240 tests.
+
+### Projector empty poll — 2026-12-08T20:58:42Z
+- The Reveal plugin only mounts a poll when session data contains an eligible poll. The authored slide content is preserved and stale poll markup is removed.
+- Deployed Worker 89293974-20a3-449e-9c72-21bb7390af97. Verified the production Non-functional Requirements slide shows no empty poll card. A local DOM check covered empty, configured and removed polls. All 240 tests and E2E passed.
+
+### Remove the projector word-cloud modal — 2026-12-08T21:02:50Z
+- Removed the read-only projector modal and moved session-created word clouds through the shared Reveal slide renderer. Verified live updates in both projector roles and that unrelated slides do not display the results.
+- Deployed Worker 68fab855-33c7-4ae7-b6a8-323cc71788a6 and verified all five words render inline on the production Identify functional requirements slide. All 240 tests and E2E passed.
+
+### Projector toolbar icons — 2026-12-08T21:04:36Z
+- Replaced the visible Q&A and Join QR text and shortcut hints with the requested question-mark and people icons. Retained accessible names, titles, Q and J shortcuts, and 44px controls.
+- Deployed Worker e28d551e-ff47-4877-8d5b-085c1908821e. All 240 tests and E2E passed.
+
+### Compact word cloud — 2026-12-08T21:11:49Z
+- Added 20 sample terms to the live Identify functional requirements cloud. The aggregate reports 25 distinct terms.
+- Reduced and bounded term sizing, wrapped terms into rows, and increased the inline display limit. Deployed Worker 0e120d58-409c-4b8e-b927-e1d5f9859289. A browser check at 1175×925 showed all 25 terms in three rows inside the slide viewport. E2E and all 240 tests passed.
+
+### Bizum Q&A slide copy — 2026-12-08T21:14:03Z
+- Removed “in Agora” from the hosted reveal slide and saved Studio document for Bizum revision 8. Read back both assets, updated the manifest sizes, and recycled the Worker to clear stale in-memory deck copies. Verified the canonical URL, user projector frame, and public slug serve the corrected sentence. The existing session remains live.
+
+### Bizum quality attributes poll — 2026-12-08T21:21:13+00:00
+- Added a dedicated slide immediately below Non-functional Requirements in hosted revision 8. Prepared the live metadata cache to reload when the revision hash changes.
+- Production Worker a0fa6f43-ce2e-4897-b147-483e87d7bd78 loaded the updated deck metadata. Seeded and revealed 10 labeled sample votes, then verified with Arrow Down that the original slide has no poll and the next slide displays all four result bars inline. Canonical verification passed 240 tests, and E2E, format and victory checks passed.
