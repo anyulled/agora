@@ -1,21 +1,23 @@
 # Agora Session Handoff
 
 ## Verified Now
-- **Admin Token & Attendee Name Persistence (`fix/admin-token-and-attendee-name`)**:
-  - `/admin` (`apps/worker/src/index.ts`, `apps/worker/src/web-shells.ts`) persists `agora-admin-token` in `sessionStorage`, strips optional `Bearer ` prefixes in both client and `authorizeAdmin`, and auto-activates `localDevToken` only on `localhost`/`127.0.0.1` when the default dev secret is active (never exposed in custom-secret/production deployments).
-  - `/audience/:sessionId` (`apps/worker/src/web-shells.ts`) persists/restores `#attendee-name` in `localStorage` (`agora-attendee-name`) and restores `participantToken` from `sessionStorage` (`agora-participant-token-<sessionId>`).
+- **Cloudflare Access & Split-Subdomain Production Setup (`agora-room.dev` + `admin.agora-room.dev`)**:
+  - Cloudflare Worker Custom Domains attached: `https://agora-room.dev` (public attendee/presenter/projector views) and `https://admin.agora-room.dev` (Cloudflare Access-protected Admin Console & 2D Studio); `workers.dev` disabled (`workers_dev = false`).
+  - Cloudflare Zero Trust organization `agora-room.cloudflareaccess.com` provisioned with Email One-Time PIN IdP, reusable `Allow Agora Admins` (`anyulled@gmail.com`, `anyulled@barcelonajug.org`) and `Allow Agora Service Tokens` policies, and Self-Hosted Access Application on `admin.agora-room.dev`.
+  - Worker (`apps/worker/src/cloudflare-access.ts`, `apps/worker/src/index.ts`) cryptographically verifies RS256 `Cf-Access-Jwt-Assertion` tokens against Cloudflare JWKS, redirects `agora-room.dev/admin*` to `admin.agora-room.dev`, and emits `https://agora-room.dev/audience/:sessionId` QR codes and session links when started from `admin.agora-room.dev`.
 
 ## Changed
-- `apps/worker/src/index.ts`: Normalize `Bearer ` on `x-admin-token` and pass `localDevToken` only on localhost dev.
-- `apps/worker/src/web-shells.ts`: Add `sessionStorage` admin token persistence + `normalizeAdminToken` and `localStorage` attendee name + `sessionStorage` token restoration.
-- `tests/integration/worker-api.test.ts`: Add regression checks for `/admin` and `/audience` storage, scripts, and security boundaries.
-- `agent-progress.md`, `session-handoff.md`: Record Session 045 details.
+- `apps/worker/src/cloudflare-access.ts`: Web Crypto RS256 Cloudflare Access JWT verifier + JWKS cache.
+- `apps/worker/src/index.ts`, `apps/worker/src/web-shells.ts`, `apps/worker/src/editor-shell.ts`: Split-subdomain routing, Access identity UI, and `PUBLIC_ORIGIN` session/deck URL generation.
+- `infrastructure/cloudflare/wrangler.toml`: Disabled `workers_dev`, configured Access & origin vars, removed hardcoded `ADMIN_TOKEN`.
+- `tests/integration/worker-api.test.ts`: Added RS256 Cloudflare Access JWT & split-subdomain integration test.
+- `agent-progress.md`, `session-handoff.md`: Recorded Session 046 details.
 
 ## Broken or Unverified
-- None.
+- None. (GitHub OAuth and Google OAuth providers can be added anytime in Cloudflare Zero Trust -> Settings -> Authentication -> Login methods using callback `https://agora-room.cloudflareaccess.com/cdn-cgi/access/callback`.)
 
 ## Next Best Step
-- Merge `fix/admin-token-and-attendee-name` to `main` and confirm automatic Cloudflare Worker deployment to `https://agora-worker.anyulled.workers.dev/admin`.
+- Merge `feat/cloudflare-access-admin` to `main` and verify live traffic on `https://agora-room.dev` and `https://admin.agora-room.dev`.
 
 ## Reproducer and Verification
 ```bash
