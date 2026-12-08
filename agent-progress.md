@@ -831,3 +831,25 @@
   - `tests/integration/worker-api.test.ts`: Added RS256 Cloudflare Access JWT verification, bypass-prevention, and split-subdomain integration tests.
 - **Verification**:
   - `pnpm run format && ./init.sh && pnpm run verify`: Run to verify all checks pass.
+
+### Session 047 — 2026-12-08T17:57:08Z
+- Updated the public homepage to explain live questions, reactions, and polls while keeping the session code and join-link flow.
+- Added Admin login links to the configured Admin origin, with a same-origin fallback for local development.
+- The Worker integration suite passed all 26 tests. Browser checks verified navigation from both join inputs and no horizontal overflow at 320px. Desktop and phone screenshots were inspected.
+- Final verification: `./init.sh` and `pnpm run verify` passed all 237 tests, and all three victory checks passed.
+
+### Session 048 — 2026-12-08T18:06:02Z
+- Added a generated WebP conference hero to the public homepage and verified the desktop and phone layouts.
+- Added optional presentation slugs to Admin and D1. The public alias resolves the same deck and assets without changing the presentation revision.
+- The Worker integration suite passed 27 tests. A browser check verified the Admin save and clear UI with mocked responses and confirmed the hero loads.
+- Prepared a private local migration bundle with the two draft presentations, 96 slides, and 91 R2 objects. Checked the SQL import against a fresh SQLite database and verified asset sizes and checksums. Wrangler OAuth timed out before production data was written.
+- Final verification: ./init.sh and pnpm run verify passed all 238 tests. Wrangler dry-run bundled the Worker with static assets.
+
+### Session 049 — 2026-12-08T18:23:57Z
+- Migrated both draft presentations to production, preserving their IDs and revisions. The production database reports 33 and 63 slides and 6 and 85 asset records respectively. All 91 R2 objects were read back and matched the staged SHA-256 checksums.
+- Added the two GitHub metadata columns missing from production's older D1 schema, then applied the optional slug migration.
+- Deployed Worker version `9725571a-17ff-42f7-8d1f-9b05861a0d56`. Live checks verified both deck routes, the homepage, an exact hero asset match, the slug API documentation, an unknown-slug 404, and the Admin Cloudflare Access redirect.
+- The local startup baseline passed all 238 tests.
+
+### Session 050 — 2026-12-08T18:33:00Z
+- Set the two production presentation slugs to `disenando-bizum` and `why-we-cling-to-chaos`. Both URLs returned HTTP 200 after redirecting to their index pages, and each response matched its original deck URL byte-for-byte. The startup baseline passed all 238 tests.

@@ -1,27 +1,27 @@
 # Agora Session Handoff
 
 ## Verified Now
-- **Cloudflare Access & Split-Subdomain Production Setup (`agora-room.dev` + `admin.agora-room.dev`)**:
-  - Cloudflare Worker Custom Domains attached: `https://agora-room.dev` (public attendee/presenter/projector views) and `https://admin.agora-room.dev` (Cloudflare Access-protected Admin Console & 2D Studio); `workers.dev` disabled (`workers_dev = false`).
-  - Cloudflare Zero Trust organization `agora-room.cloudflareaccess.com` provisioned with Email One-Time PIN IdP, reusable `Allow Agora Admins` (`anyulled@gmail.com`, `anyulled@barcelonajug.org`) and `Allow Agora Service Tokens` policies, and Self-Hosted Access Application on `admin.agora-room.dev`.
-  - Worker (`apps/worker/src/cloudflare-access.ts`, `apps/worker/src/index.ts`) cryptographically verifies RS256 `Cf-Access-Jwt-Assertion` tokens against Cloudflare JWKS, redirects `agora-room.dev/admin*` to `admin.agora-room.dev`, and emits `https://agora-room.dev/audience/:sessionId` QR codes and session links when started from `admin.agora-room.dev`.
+
+- Production Worker `9725571a-17ff-42f7-8d1f-9b05861a0d56` serves the new landing page and hero on `agora-room.dev`.
+- Both drafts open on production with their original revisions and a combined 96 slides. All 91 R2 objects match their source checksums.
+- The production slugs `/p/disenando-bizum` and `/p/why-we-cling-to-chaos` return HTTP 200 and match the original deck responses byte-for-byte.
+- The Admin host still redirects to Cloudflare Access.
 
 ## Changed
-- `apps/worker/src/cloudflare-access.ts`: Web Crypto RS256 Cloudflare Access JWT verifier + JWKS cache.
-- `apps/worker/src/index.ts`, `apps/worker/src/web-shells.ts`, `apps/worker/src/editor-shell.ts`: Split-subdomain routing, Access identity UI, and `PUBLIC_ORIGIN` session/deck URL generation.
-- `infrastructure/cloudflare/wrangler.toml`: Disabled `workers_dev`, configured Access & origin vars, removed hardcoded `ADMIN_TOKEN`.
-- `tests/integration/worker-api.test.ts`: Added RS256 Cloudflare Access JWT & split-subdomain integration test.
-- `agent-progress.md`, `session-handoff.md`: Recorded Session 046 details.
+
+- Applied D1 schema updates, imported the two presentations and their assets, and deployed the Worker.
 
 ## Broken or Unverified
-- None. (GitHub OAuth and Google OAuth providers can be added anytime in Cloudflare Zero Trust -> Settings -> Authentication -> Login methods using callback `https://agora-room.cloudflareaccess.com/cdn-cgi/access/callback`.)
+
+- No open issues for the slug assignment.
 
 ## Next Best Step
-- Merge `feat/cloudflare-access-admin` to `main` and verify live traffic on `https://agora-room.dev` and `https://admin.agora-room.dev`.
 
-## Reproducer and Verification
-```bash
-./init.sh
-pnpm run verify
-pnpm run harness:victory
-```
+- Use the public slug links to share either presentation.
+
+## Reproducer
+
+- Run `./init.sh` for the local baseline.
+- Run `curl -fsSL https://agora-room.dev/p/disenando-bizum` and `curl -fsSL https://agora-room.dev/p/why-we-cling-to-chaos` to verify the deck URLs.
+- Run `curl -fsS https://agora-room.dev/` and `curl -fsSI https://agora-room.dev/assets/agora-hero.webp` to check the release.
+- Run `pnpm exec wrangler d1 migrations list DB --remote --config infrastructure/cloudflare/wrangler.toml` to check D1 migration status.
