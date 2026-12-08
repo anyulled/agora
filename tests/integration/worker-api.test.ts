@@ -19,6 +19,7 @@ import type {
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AudienceAppController } from '../../apps/audience/src/index';
 import worker, { createAgoraWorkerApp } from '../../apps/worker/src/index';
+import { createLocalCloudflareEnv } from '../../apps/worker/src/cloudflare-emulator';
 import { parseGitHubUrl } from '../../apps/worker/src/zip-parser';
 
 const GITHUB_ARCHIVE_HOSTS = new Set(['github.com', 'api.github.com', 'codeload.github.com']);
@@ -64,6 +65,47 @@ describe('Worker HTTP API Integration Tests', () => {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${adminSecret}`,
   };
+
+  it('updates, serves and clears public deck slugs without revising the deck', async () => {
+    const env = createLocalCloudflareEnv({ adminToken: adminSecret });
+    const origin = 'https://api.agora.test';
+    const api = `${origin}/api/v1/presentations`;
+    const send = (url: string, method: string, body: unknown) =>
+      app.fetch(
+        new Request(url, { method, headers: adminHeaders, body: JSON.stringify(body) }),
+        env,
+      );
+    const deck = (await (await send(api, 'POST', { title: 'First deck' })).json()) as Presentation;
+    const other = (await (await send(api, 'POST', { title: 'Other deck' })).json()) as Presentation;
+    const slugUrl = `${api}/${deck.id}/slug`;
+    const html = '<html><body>The deck</body></html>';
+    await env.ASSETS_BUCKET.put(`presentations/${deck.id}/rev-1/deck/index.html`, html);
+    await env.ASSETS_BUCKET.put(
+      `presentations/${deck.id}/rev-1/deck/theme.css`,
+      'body { color: red }',
+    );
+
+    expect((await send(slugUrl, 'PATCH', { slug: 'invalid slug' })).status).toBe(400);
+    expect((await send(slugUrl, 'PATCH', { slug: 'first-deck' })).status).toBe(200);
+    expect((await send(`${api}/${other.id}/slug`, 'PATCH', { slug: 'first-deck' })).status).toBe(
+      409,
+    );
+
+    const fresh = createAgoraWorkerApp({ adminToken: adminSecret });
+    const get = (url: string) => fresh.fetch(new Request(url), env);
+    const saved = (await (await get(`${api}/${deck.id}`)).json()) as Presentation;
+    expect(saved).toMatchObject({ slug: 'first-deck', revision: deck.revision });
+    const alias = await get(`${origin}/p/first-deck`);
+    expect(alias.headers.get('Location')).toBe(`${origin}/p/first-deck/index.html`);
+    expect(await (await get(`${origin}/p/first-deck/index.html`)).text()).toContain('The deck');
+    expect(await (await get(`${origin}/p/first-deck/theme.css`)).text()).toBe(
+      'body { color: red }',
+    );
+
+    expect((await send(slugUrl, 'PATCH', { slug: null })).status).toBe(200);
+    expect((await get(`${origin}/p/first-deck`)).status).toBe(404);
+    expect((await get(`${origin}/deck/${deck.id}/index.html`)).status).toBe(200);
+  });
 
   it('starts polls closed and validates the target slide and options', async () => {
     const origin = 'https://api.agora.test/api/v1';

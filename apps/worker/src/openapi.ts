@@ -298,6 +298,33 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
         },
       },
     },
+    '/api/v1/presentations/{id}/slug': {
+      parameters: [pathParam('id', 'Presentation identifier')],
+      patch: {
+        tags: ['Presentations'],
+        operationId: 'updatePresentationSlug',
+        summary: 'Set or clear the optional public deck slug without creating a revision',
+        security: adminSec,
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['slug'],
+          properties: {
+            slug: {
+              type: ['string', 'null'],
+              maxLength: 64,
+              pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$',
+            },
+          },
+        }),
+        responses: {
+          '200': jsonRes('Updated presentation', ref('Presentation')),
+          '400': errRes('Invalid slug'),
+          '401': errRes('Unauthorized admin'),
+          '404': errRes('Presentation not found'),
+          '409': errRes('Slug already in use'),
+        },
+      },
+    },
     '/api/v1/presentations/{id}/editor': {
       parameters: [pathParam('id', 'Presentation identifier')],
       get: {
@@ -913,6 +940,7 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
         required: ['id', 'title', 'revision', 'status', 'endingSlideId', 'branding'],
         properties: {
           id: { type: 'string' },
+          slug: { type: 'string', description: 'Optional public deck alias under /p/' },
           title: { type: 'string' },
           description: { type: 'string' },
           eventName: { type: 'string' },
