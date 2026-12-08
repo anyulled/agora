@@ -10,6 +10,7 @@ export default tseslint.config(
       '**/coverage/**',
       '.wrangler/**',
       '.git/**',
+      '.agents/skills/impeccable/**',
       'harness/maker_checker_graph.py',
     ],
   },
