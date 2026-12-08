@@ -45,6 +45,7 @@ import {
   isValidRevealTheme,
   isValidRevealTransition,
   normalizeDeckSlides,
+  normalizeSlideInteraction,
   parseRevealDeckHtml,
   sha256Hex,
   sortQuestions,
@@ -831,6 +832,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
     if (!coord) {
       coord = new SessionCoordinatorDO(sessionId, store, allowedOrigins, (session, env) => {
         persistSessionToDO(env, session);
+        syncSlideInteractions(env, session);
       });
       coordinators.set(sessionId, coord);
     }
@@ -1362,6 +1364,97 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
     );
   }
 
+  function seedSlideInteractions(
+    env: WorkerEnv | undefined,
+    session: PresentationSession,
+    slides: SlideMetadata[],
+  ): void {
+    const polls: PollDefinition[] = [];
+    const clouds: WordCloudPrompt[] = [];
+    for (const { id: slideId, interaction: raw } of slides) {
+      const interaction = normalizeSlideInteraction(raw);
+      if (interaction?.kind === 'poll' || interaction?.kind === 'rating') {
+        const configuration =
+          interaction.kind === 'rating'
+            ? { type: 'rating' as const, ...buildRatingPollOptions(interaction.ratingScale) }
+            : {
+                type: interaction.binary
+                  ? ('binary' as const)
+                  : interaction.multiple
+                    ? ('multiple-choice' as const)
+                    : ('single-choice' as const),
+                options: interaction.options.map((label, index) => ({
+                  id: String(index + 1),
+                  label,
+                })),
+              };
+        const poll: PollDefinition = {
+          id: generateSecureId('deck-poll'),
+          sessionId: session.id,
+          slideId,
+          question: interaction.question,
+          ...configuration,
+          status: 'draft',
+          resultsRevealed: false,
+        };
+        polls.push(poll);
+        persistPollToDO(env, poll);
+      } else if (interaction?.kind === 'word-cloud') {
+        const cloud: WordCloudPrompt = {
+          id: generateSecureId('deck-wc'),
+          sessionId: session.id,
+          slideId,
+          prompt: interaction.prompt,
+          status: 'draft',
+        };
+        clouds.push(cloud);
+        persistWordCloudPromptToDO(env, cloud);
+      }
+    }
+    store.polls.set(session.id, polls);
+    store.wordClouds.set(session.id, clouds);
+  }
+
+  function syncSlideInteractions(env: WorkerEnv | undefined, session: PresentationSession): void {
+    const activeSlide = session.status === 'live' ? session.currentSlideId : null;
+    for (const poll of store.polls.get(session.id) ?? []) {
+      if (!poll.id.startsWith('deck-poll-')) continue;
+      const open = poll.slideId === activeSlide;
+      if (open === (poll.status === 'open')) continue;
+
+      poll.status = open ? 'open' : 'closed';
+      persistPollToDO(env, poll);
+      broadcastRealtimeEvent(
+        session.id,
+        open ? 'poll.opened' : 'poll.closed',
+        open
+          ? {
+              pollId: poll.id,
+              slideId: poll.slideId,
+              question: poll.question,
+              options: poll.options,
+              type: poll.type,
+              ratingScale: poll.ratingScale,
+              status: 'open',
+              resultsRevealed: poll.resultsRevealed,
+            }
+          : { pollId: poll.id, status: 'closed' },
+      );
+      if (open && poll.resultsRevealed) {
+        broadcastRealtimeEvent(session.id, 'poll.results', buildPollResultsSummary(poll));
+      }
+    }
+    for (const cloud of store.wordClouds.get(session.id) ?? []) {
+      if (!cloud.id.startsWith('deck-wc-')) continue;
+      const open = cloud.slideId === activeSlide;
+      if (open === (cloud.status === 'open')) continue;
+
+      cloud.status = open ? 'open' : 'closed';
+      persistWordCloudPromptToDO(env, cloud);
+      broadcastWordCloudUpdate(session, cloud);
+    }
+  }
+
   function clearWordCloudSubmissionsInDO(
     env: WorkerEnv | undefined,
     sessionId: string,
@@ -1620,7 +1713,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
           typeof s.title !== 'string' ||
           typeof s.horizontalIndex !== 'number' ||
           typeof s.verticalIndex !== 'number' ||
-          typeof s.order !== 'number'
+          typeof s.order !== 'number' ||
+          (s.interaction !== undefined && !normalizeSlideInteraction(s.interaction))
         ) {
           return 'Invalid slide metadata in slides array';
         }
@@ -1699,8 +1793,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
         slides.map((s) =>
           db
             .prepare(
-              `INSERT INTO slides (id, presentation_id, title, horizontal_index, vertical_index, slide_order, is_qa_slide)
-               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              `INSERT INTO slides (id, presentation_id, title, horizontal_index, vertical_index, slide_order, is_qa_slide, interaction_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .bind(
               s.id,
@@ -1710,6 +1804,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
               s.verticalIndex,
               s.order,
               s.isQaSlide ? 1 : 0,
+              s.interaction ? JSON.stringify(s.interaction) : null,
             ),
         ),
       );
@@ -1816,6 +1911,9 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
       verticalIndex: Number(r.vertical_index),
       order: Number(r.slide_order),
       isQaSlide: Boolean(r.is_qa_slide),
+      interaction: r.interaction_json
+        ? normalizeSlideInteraction(JSON.parse(String(r.interaction_json)))
+        : undefined,
     }));
 
     const branding = JSON.parse(
@@ -3070,6 +3168,18 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
         return errorResponse('Deck document must include a non-empty slides array', 400);
       }
 
+      if (
+        body.slides.some(
+          (slide) =>
+            slide?.interaction !== undefined && !normalizeSlideInteraction(slide.interaction),
+        )
+      ) {
+        return errorResponse(
+          'Check the prompt and answer options or rating range on each audience interaction slide.',
+          400,
+        );
+      }
+
       let theme: RevealTheme = 'black';
       if (body.theme !== undefined) {
         if (!isValidRevealTheme(body.theme)) {
@@ -3275,8 +3385,8 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
       store.presenterTokens.set(sessionId, presenterToken);
       store.questions.set(sessionId, []);
       store.reactions.set(sessionId, new Map());
-      store.polls.set(sessionId, []);
-      store.wordClouds.set(sessionId, []);
+      seedSlideInteractions(env, session, slides);
+      syncSlideInteractions(env, session);
 
       await persistSessionToDO(env, session, presenterToken);
       broadcastRealtimeEvent(sessionId, 'session.state', session);
@@ -3302,6 +3412,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
       const slides = store.slides.get(session.presentationId) || [];
       const started = startScheduledSession(session, slides, 'presenter');
       store.sessions.set(sessionId, started);
+      if (session.status !== 'live') syncSlideInteractions(env, started);
       await persistSessionToDO(env, started);
       broadcastRealtimeEvent(sessionId, 'session.state', started);
 
@@ -3404,7 +3515,9 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
 
       const view: AudienceSafeSessionView = {
         session,
-        slides,
+        slides: isPresenter
+          ? slides
+          : slides.map(({ interaction: _interaction, ...slide }) => slide),
         availablePngSlideIds,
         pdfAvailable,
         questions,
@@ -3456,20 +3569,24 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
       const timestamp =
         typeof body.timestamp === 'string' ? body.timestamp : new Date().toISOString();
 
+      const presentation = await hydratePresentationFromD1(env, session.presentationId);
+      if (session.status !== 'live') return errorResponse('Session is not live', 409);
+      const changed = session.currentSlideId !== slideId;
       session.currentSlideId = slideId;
 
       if (!session.revealedSlideIds.includes(slideId)) {
         session.revealedSlideIds.push(slideId);
       }
 
-      const presentation = await hydratePresentationFromD1(env, session.presentationId);
       let unlockedJustNow = false;
       if (presentation?.endingSlideId === slideId && !session.pdfDownloadUnlocked) {
         session.pdfDownloadUnlocked = true;
         unlockedJustNow = true;
       }
 
-      await persistSessionToDO(env, session);
+      const persistence = persistSessionToDO(env, session);
+      if (changed) syncSlideInteractions(env, session);
+      await persistence;
 
       broadcastRealtimeEvent(sessionId, 'slide.changed', {
         slideId,
@@ -3478,6 +3595,9 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
         timestamp,
         revealedSlideIds: session.revealedSlideIds,
       });
+
+      if (changed) syncSlideInteractions(env, session);
+      await persistence;
 
       if (unlockedJustNow) {
         broadcastRealtimeEvent(sessionId, 'presentation.download.unlocked', {
@@ -3503,6 +3623,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
 
       session.status = 'completed';
       session.completedAt = new Date().toISOString();
+      syncSlideInteractions(env, session);
 
       await persistSessionToDO(env, session);
       broadcastRealtimeEvent(sessionId, 'session.state', session);
@@ -3944,6 +4065,14 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
 
       const poll = store.polls.get(sessionId!)?.find((item) => item.id === pollId);
       if (!poll) return errorResponse('Poll not found', 404);
+      const session = store.sessions.get(sessionId!)!;
+      if (
+        action === 'open' &&
+        poll.id.startsWith('deck-poll-') &&
+        (session.status !== 'live' || session.currentSlideId !== poll.slideId)
+      ) {
+        return errorResponse('This poll opens on its live slide', 409);
+      }
 
       poll.status = action === 'open' ? 'open' : 'closed';
       persistPollToDO(env, poll);
@@ -4202,6 +4331,13 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
         return errorResponse('Word cloud prompt not found', 404);
       }
 
+      if (
+        action === 'open' &&
+        prompt.id.startsWith('deck-wc-') &&
+        (session.status !== 'live' || session.currentSlideId !== prompt.slideId)
+      ) {
+        return errorResponse('This word cloud opens on its live slide', 409);
+      }
       if (action === 'reset') {
         store.wordCloudSubmissions.set(prompt.id, []);
         clearWordCloudSubmissionsInDO(env, sessionId!, prompt.id);

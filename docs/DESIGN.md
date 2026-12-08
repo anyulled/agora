@@ -18,10 +18,10 @@ When the presenter navigates to the dedicated Q&A slide (`data-component="audien
 - Pressing `Escape` or clicking `Back to List` returns to the ranked question list without altering Reveal.js slide position.
 - If the slide PNG has not been generated or is missing, render an informative, graceful fallback message rather than a broken image link.
 
-### Invariant 3: Presenter Controls Never Leak to Public Projection
-- The presenter controller interface (`apps/presenter`) contains real-time reaction counts, participant counts, unmoderated question queues, directional navigation buttons, and administrative actions.
-- The projection screen renders only the Reveal.js presentation canvas and audience-facing interaction components (e.g. Q&A list/detail, live poll bar charts, word clouds).
-- Controls, navigation buttons, and administrative buttons are strictly barred from the projection viewport.
+### Invariant 3: Controls Require Presenter Authorization
+- The projector URL opened by Admin or Deck Studio provides keyboard navigation and authenticated session controls.
+- Q&A and the join QR code open on demand. The Q&A list closes when the presenter selects a question to show on the stage.
+- A projector link without a presenter token remains a read-only mirror.
 
 ---
 

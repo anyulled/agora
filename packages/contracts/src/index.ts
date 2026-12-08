@@ -148,6 +148,11 @@ export interface Presentation {
   updatedAt?: string;
 }
 
+export type SlideInteraction =
+  | { kind: 'poll'; question: string; options: string[]; multiple?: boolean; binary?: boolean }
+  | { kind: 'rating'; question: string; ratingScale: RatingScaleConfig }
+  | { kind: 'word-cloud'; prompt: string };
+
 export interface SlideMetadata {
   id: string;
   presentationId: string;
@@ -156,6 +161,7 @@ export interface SlideMetadata {
   verticalIndex: number;
   order: number;
   isQaSlide?: boolean;
+  interaction?: SlideInteraction;
 }
 
 export const REVEAL_THEMES = [
@@ -193,6 +199,7 @@ export interface EditorSlide {
   backgroundImage?: string;
   transition?: RevealTransition;
   isQaSlide?: boolean;
+  interaction?: SlideInteraction;
 }
 
 export interface DeckDocument {

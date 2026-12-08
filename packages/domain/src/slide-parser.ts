@@ -1,4 +1,5 @@
-import type { SlideMetadata } from '@agora/contracts';
+import { type SlideInteraction, type SlideMetadata, stripHtmlFromText } from '@agora/contracts';
+import { buildRatingPollOptions } from './rating-poll.js';
 
 export interface ParseRevealSlidesResult {
   title?: string;
@@ -88,6 +89,71 @@ function getAttribute(tag: string, attr: string): string | undefined {
   );
   if (!match) return undefined;
   return match[1] ?? match[2] ?? match[3];
+}
+
+export function normalizeSlideInteraction(value: unknown): SlideInteraction | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { kind, prompt, question, options, multiple, binary, ratingScale } = value as Record<
+    string,
+    unknown
+  >;
+  if (kind === 'word-cloud' && typeof prompt === 'string') {
+    const clean = stripHtmlFromText(prompt).trim();
+    if (clean && clean.length <= 280) return { kind, prompt: clean };
+  }
+  if (typeof question !== 'string') return undefined;
+  const clean = stripHtmlFromText(question).trim();
+  if (!clean || clean.length > 280) return undefined;
+
+  if (kind === 'rating' && ratingScale && typeof ratingScale === 'object') {
+    const { min, max, minLabel, maxLabel } = ratingScale as Record<string, unknown>;
+    if (typeof min !== 'number' || typeof max !== 'number') return undefined;
+    try {
+      const built = buildRatingPollOptions({
+        min,
+        max,
+        minLabel: typeof minLabel === 'string' ? stripHtmlFromText(minLabel).trim() : undefined,
+        maxLabel: typeof maxLabel === 'string' ? stripHtmlFromText(maxLabel).trim() : undefined,
+      });
+      if (built.options.every((option) => (option.label?.length ?? 0) <= 120)) {
+        return { kind, question: clean, ratingScale: built.ratingScale };
+      }
+    } catch {
+      return undefined;
+    }
+  }
+
+  if (kind === 'poll' && Array.isArray(options)) {
+    const labels = options.map((option) =>
+      typeof option === 'string' ? stripHtmlFromText(option).trim() : '',
+    );
+    if (
+      labels.length >= 2 &&
+      labels.length <= 10 &&
+      (binary !== true || labels.length === 2) &&
+      labels.every((label) => label.length > 0 && label.length <= 120) &&
+      new Set(labels.map((label) => label.toLowerCase())).size === labels.length
+    ) {
+      return {
+        kind,
+        question: clean,
+        options: labels,
+        multiple: binary !== true && multiple === true,
+        ...(binary === true && { binary: true }),
+      };
+    }
+  }
+  return undefined;
+}
+
+function readSlideInteraction(tag: string): SlideInteraction | undefined {
+  const raw = getAttribute(tag, 'data-agora-interaction');
+  if (!raw) return undefined;
+  try {
+    return normalizeSlideInteraction(JSON.parse(decodeHtmlEntities(raw)));
+  } catch {
+    return undefined;
+  }
 }
 
 interface SectionToken {
@@ -191,6 +257,7 @@ export function parseRevealDeckHtml(html: string, presentationId = ''): ParseRev
     const hasQa =
       dataComp === 'audience-qa' || /data-component\s*=\s*["']audience-qa["']/i.test(content);
 
+    const interaction = readSlideInteraction(tag);
     return {
       id,
       presentationId,
@@ -199,6 +266,7 @@ export function parseRevealDeckHtml(html: string, presentationId = ''): ParseRev
       verticalIndex: v,
       order: currentOrder,
       isQaSlide: hasQa || undefined,
+      ...(interaction && { interaction }),
     };
   }
 

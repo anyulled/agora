@@ -490,7 +490,7 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
         tags: ['Sessions'],
         operationId: 'navigateSessionSlide',
         summary:
-          'Navigate authoritative presenter slide and unlock PDF on ending slide (SPEC-003, SPEC-023)',
+          'Navigate the live session, activate slide interactions, and unlock the PDF on the ending slide',
         security: presenterSec,
         requestBody: jsonBody({
           type: 'object',
@@ -502,6 +502,7 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
           '400': errRes('Missing or invalid slideId'),
           '403': errRes('Unauthorized presenter'),
           '404': errRes('Session not found'),
+          '409': errRes('Session is not live'),
         },
       },
     },
@@ -903,6 +904,44 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
         required: ['error'],
         properties: { error: { type: 'string' } },
       },
+      SlideInteraction: {
+        oneOf: [
+          {
+            type: 'object',
+            required: ['kind', 'question', 'options'],
+            properties: {
+              kind: { const: 'poll' },
+              question: { type: 'string', minLength: 1, maxLength: 280 },
+              options: {
+                type: 'array',
+                minItems: 2,
+                maxItems: 10,
+                uniqueItems: true,
+                items: { type: 'string', minLength: 1, maxLength: 120 },
+              },
+              multiple: { type: 'boolean' },
+              binary: { type: 'boolean' },
+            },
+          },
+          {
+            type: 'object',
+            required: ['kind', 'question', 'ratingScale'],
+            properties: {
+              kind: { const: 'rating' },
+              question: { type: 'string', minLength: 1, maxLength: 280 },
+              ratingScale: ref('RatingScaleConfig'),
+            },
+          },
+          {
+            type: 'object',
+            required: ['kind', 'prompt'],
+            properties: {
+              kind: { const: 'word-cloud' },
+              prompt: { type: 'string', minLength: 1, maxLength: 280 },
+            },
+          },
+        ],
+      },
       SlideMetadata: {
         type: 'object',
         required: ['id', 'presentationId', 'title', 'horizontalIndex', 'verticalIndex', 'order'],
@@ -914,6 +953,7 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
           verticalIndex: { type: 'integer' },
           order: { type: 'integer' },
           isQaSlide: { type: 'boolean' },
+          interaction: { $ref: '#/components/schemas/SlideInteraction' },
         },
       },
       PresentationInput: {
@@ -1005,6 +1045,7 @@ export const AGORA_OPENAPI_SPEC: OpenApiDocument = {
             enum: ['slide', 'fade', 'convex', 'concave', 'zoom', 'none'],
           },
           isQaSlide: { type: 'boolean' },
+          interaction: { $ref: '#/components/schemas/SlideInteraction' },
         },
       },
       DeckDocument: {

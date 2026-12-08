@@ -10,7 +10,7 @@ Agora interfaces must be accessible to all attendees and presenters according to
    - Text scaling up to 200% without loss of content or functionality.
    - All interactive controls have semantic ARIA labels (`aria-label`, `aria-live`, `aria-expanded`).
 2. **Operable**:
-   - Keyboard accessible: All interactions in Audience and Presenter views can be driven solely with `Tab`, `Shift+Tab`, `Enter`, `Space`, and arrow keys.
+   - Keyboard accessible: All interactions in Audience and authenticated projector views can be driven solely with `Tab`, `Shift+Tab`, `Enter`, `Space`, and arrow keys.
    - Touch targets: Minimum 44x44 CSS pixels for all interactive mobile buttons (reactions, votes, navigation arrows).
    - Focus management: Visual focus rings with minimum 2px outline and 3:1 contrast against background.
 3. **Understandable**:

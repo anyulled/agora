@@ -10,7 +10,11 @@ import {
   safeUrlAttribute,
   stripHtmlFromText,
 } from '@agora/contracts';
-import { parseRevealDeckHtml, stripHtmlComments } from './slide-parser.js';
+import {
+  normalizeSlideInteraction,
+  parseRevealDeckHtml,
+  stripHtmlComments,
+} from './slide-parser.js';
 
 const REVEAL_CDN_BASE = 'https://cdn.jsdelivr.net/npm/reveal.js@5.1.0';
 const REVEAL_MERMAID_CDN =
@@ -163,6 +167,7 @@ export function normalizeDeckSlides(
 
       const title = deriveSlideTitle(raw, `Slide ${currentOrder + 1}`);
       const format = raw.format === 'html' ? 'html' : 'markdown';
+      const interaction = normalizeSlideInteraction(raw.interaction);
       const normalized: EditorSlide = {
         id,
         title,
@@ -175,6 +180,7 @@ export function normalizeDeckSlides(
         backgroundImage: sanitizeBackgroundImage(raw.backgroundImage) || undefined,
         transition: isValidRevealTransition(raw.transition) ? raw.transition : undefined,
         isQaSlide: Boolean(raw.isQaSlide),
+        ...(interaction && { interaction }),
       };
 
       normalizedSlides.push(normalized);
@@ -186,6 +192,7 @@ export function normalizeDeckSlides(
         verticalIndex: compactV,
         order: currentOrder,
         isQaSlide: normalized.isQaSlide || undefined,
+        ...(interaction && { interaction }),
       });
     });
   });
@@ -206,6 +213,9 @@ function renderSlideSection(slide: EditorSlide): string {
   }
   if (slide.transition) {
     attrs.push(`data-transition="${escapeHtml(slide.transition)}"`);
+  }
+  if (slide.interaction) {
+    attrs.push(`data-agora-interaction="${escapeHtml(JSON.stringify(slide.interaction))}"`);
   }
   if (slide.isQaSlide) {
     attrs.push('data-component="audience-qa"');
@@ -302,7 +312,7 @@ ${sectionBlocks.join('\n')}
         Reveal.on('slidechanged', function(ev) {
           if (typeof ev.indexh === 'number' && ev.indexh !== lastIndexH) {
             lastIndexH = ev.indexh;
-            if ((ev.indexv || 0) !== 0) {
+            if ((ev.indexv || 0) !== 0 && new URLSearchParams(location.search).get('role') !== 'projection') {
               Reveal.slide(ev.indexh, 0);
               return;
             }
@@ -342,6 +352,7 @@ export function createDefaultDeckDocument(
         format: 'markdown',
         content: `# ${s.title}\n\nEdit this slide in **Markdown** or switch to **HTML**.`,
         isQaSlide: s.isQaSlide,
+        ...(s.interaction && { interaction: s.interaction }),
       })),
     };
   }
@@ -539,6 +550,7 @@ export function extractDeckDocumentFromHtml(html: string, fallbackTitle: string)
       content: body?.content ?? `<h2>${escapeHtml(meta.title)}</h2>`,
       notes: body?.notes,
       isQaSlide: meta.isQaSlide,
+      ...(meta.interaction && { interaction: meta.interaction }),
     };
   });
 
