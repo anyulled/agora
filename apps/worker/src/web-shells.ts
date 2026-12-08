@@ -28,94 +28,162 @@ export function renderLandingPageShell(adminLoginHref: string): string {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Agora — Interactive Presentations</title>
-    <meta name="description" content="Ask questions, react, and vote during live talks with Agora." />
+    <meta name="description" content="Run interactive Reveal.js presentations with live Q&A, polls, word clouds, and an audience companion." />
     <style>
       :root {
-        color-scheme: dark;
-        --ink: #f8fafc;
-        --muted: #aab8cf;
-        --base: #090d16;
-        --panel: #131b2e;
-        --line: #334361;
-        --blue: #2563eb;
-        font: 100%/1.5 system-ui, sans-serif;
+        color-scheme: light;
+        --background: #f9f7ef;
+        --surface: #ffffff;
+        --ink: #16172c;
+        --muted: #44465c;
+        --accent: #3223c6;
+        --line: #c8c4d0;
+        --stage: #271ca4;
+        --lime: #e6fb8b;
+        --lavender: #e7dfff;
+        --mint: #d3f5e6;
+        --peach: #ffe2cc;
+        --button: #3223c6;
+        --button-ink: #ffffff;
+        font: 100%/1.55 system-ui, sans-serif;
       }
       * { box-sizing: border-box; }
-      body { margin: 0; background: var(--base); color: var(--ink); }
-      ::selection { background: #b7caff; color: #090d16; }
-      a { color: inherit; text-underline-offset: .2em; }
-      :focus-visible { outline: 3px solid #a9c5ff; outline-offset: 3px; }
-      .wrap { width: min(100% - 3rem, 74rem); margin-inline: auto; }
-      .site-header { border-bottom: 1px solid var(--line); }
-      .site-header .wrap, .site-footer .wrap {
-        display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+      body { margin: 0; background: var(--background); color: var(--ink); }
+      a { color: inherit; text-underline-offset: .22em; }
+      :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+      h1, h2, h3, p, figure, dl, dd { margin: 0; }
+      h1, h2 { line-height: 1.02; letter-spacing: -.055em; text-wrap: balance; }
+      h1 { font-size: clamp(3.35rem, 7.6vw, 7.25rem); max-width: 10ch; font-weight: 850; }
+      h2 { font-size: clamp(2.15rem, 4vw, 3.8rem); }
+      .wrap { width: min(100% - clamp(2rem, 8vw, 8rem), 75rem); margin-inline: auto; }
+      .skip { position: absolute; z-index: 1; inset: .5rem auto auto .5rem; padding: .6rem 1rem; background: var(--surface); }
+      .skip:not(:focus) { clip-path: inset(50%); }
+      .site-header { color: white; background: var(--stage); }
+      .site-header .wrap, .site-footer .wrap, .closing {
+        display: flex; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; flex-wrap: wrap;
       }
-      .site-header .wrap { min-height: 4.75rem; }
+      .site-header .wrap { min-height: 4.5rem; padding-block: .5rem; }
       .brand-logo { display: block; width: auto; height: 2rem; }
-      .admin { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .9rem; border: 1px solid #617294; border-radius: .55rem; text-decoration: none; font-weight: 650; }
-      .admin:hover { background: var(--panel); }
+      .site-nav, .chapter-nav { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1.25rem; }
+      .site-nav a, .chapter-nav a, .site-footer a, .closing a {
+        display: inline-flex; align-items: center; min-height: 44px;
+      }
+      .site-nav a, .chapter-nav a { text-decoration: none; }
+      .site-nav a:hover, .chapter-nav a:hover { text-decoration: underline; }
+      .admin { padding: .35rem .85rem; border: 1px solid #bcb3ff; border-radius: .55rem; }
+      .admin:hover { background: #4135bb; }
+      .site-header :focus-visible { outline-color: var(--lime); }
       .hero {
-        display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .91fr);
-        align-items: center; gap: clamp(2rem, 6vw, 6rem); padding-block: clamp(3rem, 7vw, 6.25rem);
+        display: grid; align-items: center; gap: clamp(2rem, 5vw, 5rem);
+        padding-block: clamp(2.75rem, 6vw, 6rem);
       }
-      h1 { margin: 0; font-size: clamp(2.65rem, 6vw, 5.5rem); line-height: .99; letter-spacing: -.04em; font-weight: 790; text-wrap: balance; }
-      h1 span { color: #a9c0ff; }
-      .intro { margin: 1.4rem 0 2rem; max-width: 39ch; color: var(--muted); font-size: clamp(1.05rem, 2vw, 1.2rem); }
-      .join { border-top: 1px solid var(--line); padding-top: 1.35rem; }
-      .join h2 { margin: 0 0 .65rem; font-size: 1.2rem; }
-      label { display: block; margin-bottom: .35rem; font-size: .9rem; }
-      .form-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; }
-      input, button { min-height: 3rem; padding: .65rem .85rem; border-radius: .55rem; font: inherit; }
-      input { width: 100%; color: var(--ink); background: var(--panel); border: 1px solid #66789c; caret-color: #a9c0ff; }
+      .eyebrow {
+        margin-bottom: .95rem; color: var(--accent); font-size: .78rem;
+        font-weight: 750; letter-spacing: .14em; text-transform: uppercase;
+      }
+      h1 span { display: block; color: var(--accent); }
+      .intro {
+        margin: 1.25rem 0 1.75rem; max-width: 43ch; color: var(--muted);
+        font-size: clamp(1.05rem, 1.6vw, 1.25rem);
+      }
+      .join { background: var(--surface); border: 1px solid var(--line); border-radius: .85rem; padding: clamp(1rem, 2vw, 1.4rem); box-shadow: .3rem .3rem 0 var(--lavender); }
+      .join h2 { margin-bottom: .7rem; font-size: 1.2rem; letter-spacing: -.015em; }
+      label { display: block; margin-bottom: .35rem; font-size: .95rem; }
+      .form-row { display: flex; flex-wrap: wrap; gap: .6rem; }
+      input, button { min-height: 3rem; padding: .55rem .85rem; border-radius: .5rem; font: inherit; }
+      input { flex: 1 1 12rem; min-width: 0; color: var(--ink); background: var(--background); border: 1px solid #76748a; }
       input::placeholder { color: var(--muted); }
-      button { color: white; background: var(--blue); border: 1px solid transparent; font-weight: 700; cursor: pointer; }
-      button:hover { background: #1d4ed8; }
-      .hint, .error-banner { margin: .55rem 0 0; font-size: .9rem; }
+      button, .primary-link {
+        color: var(--button-ink); background: var(--button); border: 1px solid transparent;
+        font-weight: 750; cursor: pointer; border-radius: .5rem;
+      }
+      button:hover, .primary-link:hover { background: #221595; }
+      .hint, .error-banner { margin-top: .6rem; font-size: .9rem; }
       .hint { color: var(--muted); }
-      .error-banner { color: #ffb4ba; }
+      .error-banner { color: #a41839; }
+      .hero-visual {
+        position: relative; display: grid; align-items: end; isolation: isolate;
+        min-height: 24rem; aspect-ratio: 1.05; border-radius: .9rem;
+        background: repeating-radial-gradient(circle at 100% 0, transparent 0 23px, #5143d2 24px 25px), var(--stage);
+        padding: clamp(.85rem, 2.5vw, 2rem);
+      }
       .hero-image {
-        display: block; width: 100%; height: auto; aspect-ratio: 4 / 3;
-        object-fit: cover; border-radius: 1rem; background: var(--panel);
+        position: absolute; inset: .85rem .85rem 2.6rem; width: calc(100% - 1.7rem);
+        height: calc(100% - 3.45rem); object-fit: cover; z-index: -1;
+        border-radius: .55rem;
       }
-      .participate { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1fr); gap: clamp(1.5rem, 7vw, 6rem); border-top: 1px solid var(--line); padding-block: clamp(2.5rem, 6vw, 4.5rem); }
-      .participate h2 { margin: 0; font-size: clamp(2rem, 4vw, 3.45rem); letter-spacing: -.035em; line-height: 1.04; text-wrap: balance; }
-      .participate dl { margin: 0; }
-      .participate dl > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .8rem; padding: 1rem 0; border-bottom: 1px solid var(--line); }
-      .participate dl > div:first-child { padding-top: .2rem; }
-      .participate dt { color: #a9c0ff; font-weight: 700; }
-      .participate dd { margin: 0; color: var(--muted); }
-      .site-footer a { display: inline-flex; align-items: center; min-height: 44px; }
-      .site-footer { border-top: 1px solid var(--line); color: var(--muted); padding-block: 1.2rem; }
-      @media (max-width: 53rem) {
-        .hero, .participate { grid-template-columns: minmax(0, 1fr); }
-        .hero { gap: 2rem; }
-        h1 { max-width: 14ch; }
+      .preview {
+        margin-left: auto; width: min(100%, 20rem); padding: 1rem 1.15rem;
+        background: var(--lime); border: 1px solid var(--ink); border-radius: .65rem;
+        box-shadow: .3rem .3rem 0 var(--ink);
       }
-      @media (max-width: 25rem) {
-        .wrap { width: calc(100% - 2rem); }
-        .form-row { grid-template-columns: minmax(0, 1fr); }
-        .participate dl > div { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+      .preview .eyebrow { color: var(--ink); margin-bottom: .35rem; }
+      .preview strong { display: block; font-size: 1.1rem; }
+      .poll-results { display: grid; gap: .45rem; margin-top: .65rem; }
+      .poll-results div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .5rem; }
+      .poll-results dt, .poll-results dd { font-size: .9rem; }
+      .poll-results dd { font-weight: 750; font-variant-numeric: tabular-nums; }
+      .poll-bar {
+        grid-column: 1 / -1; height: .3rem; border-radius: 1rem;
+        background: linear-gradient(to right, var(--ink) var(--vote), #b0c164 var(--vote));
+      }
+      .showcase { color: white; background: var(--stage); padding-block: clamp(2.75rem, 6vw, 5rem); }
+      .showcase :focus-visible { outline-color: var(--lime); }
+      .chapter-nav { margin-block: 1rem 2rem; color: var(--lime); }
+      .showcase-grid { display: grid; gap: .9rem; }
+      .chapter {
+        scroll-margin-top: 1rem; color: var(--ink); background: var(--lavender); border: 1px solid transparent;
+        border-radius: 1rem; padding: clamp(1.15rem, 3vw, 2rem);
+      }
+      #present { background: var(--lime); }
+      #participate { background: var(--mint); }
+      #download { background: var(--peach); }
+      .chapter:target { outline: 3px solid white; outline-offset: 3px; }
+      .chapter .eyebrow { color: var(--ink); }
+      .chapter h3 { font-size: clamp(1.5rem, 3vw, 2.15rem); line-height: 1.15; letter-spacing: -.035em; }
+      .chapter dl { margin-top: 1.15rem; }
+      .chapter dl div { padding-block: .75rem; border-top: 1px solid #16172c35; }
+      .chapter dt { font-weight: 720; }
+      .chapter dd { margin-top: .15rem; color: var(--muted); }
+      .closing { padding-block: clamp(2.5rem, 5vw, 4.5rem); }
+      .closing p { color: var(--muted); margin-top: .7rem; }
+      .primary-link { padding: .55rem 1rem; text-decoration: none; }
+      .site-footer { border-top: 1px solid var(--line); padding-block: 1rem; color: var(--muted); }
+      @media (min-width: 45rem) {
+        .showcase-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+      @media (min-width: 57rem) {
+        .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+      }
+      @media (max-width: 29rem) {
+        .hero-visual { min-height: 21rem; }
+        .form-row button { width: 100%; }
       }
     </style>
   </head>
   <body>
+    <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
       <div class="wrap">
         <img class="brand-logo" src="/assets/agora-logo.svg" width="141" height="40" alt="Agora" />
-        <a class="admin" href="${escapeHtml(adminLoginHref)}">Admin login</a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="#features">Features</a>
+          <a class="admin" href="${escapeHtml(adminLoginHref)}">Admin login</a>
+        </nav>
       </div>
     </header>
-    <main class="wrap">
-      <div class="hero">
+    <main id="main" tabindex="-1">
+      <section class="hero wrap" aria-labelledby="hero-title">
         <div>
-          <h1>Be part of <span>the talk.</span></h1>
-          <p class="intro">Ask questions, send reactions, and vote from your phone while the talk happens on stage.</p>
+          <p class="eyebrow">Interactive presentations</p>
+          <h1 id="hero-title">Give the room <span>a voice.</span></h1>
+          <p class="intro">Ask questions, send reactions, and vote from your phone while the presenter runs the show.</p>
           <section class="join" aria-labelledby="join-heading">
             <h2 id="join-heading">Join a Live Session</h2>
             <form id="join-form">
               <label for="session-code-input">Session code or join link</label>
               <div class="form-row">
-                <input id="session-code-input" type="text" name="sessionCode" placeholder="e.g. sess-1234" required autocomplete="off" spellcheck="false" aria-describedby="join-hint" />
+                <input id="session-code-input" type="text" name="sessionCode" placeholder="e.g. sess-1234" required autocomplete="off" spellcheck="false" aria-describedby="join-hint join-error" />
                 <button type="submit" id="btn-join-session">Join session</button>
               </div>
             </form>
@@ -123,26 +191,85 @@ export function renderLandingPageShell(adminLoginHref: string): string {
             <p id="join-hint" class="hint">You can also scan the QR code on the projector. No account needed.</p>
           </section>
         </div>
-        <img
-          class="hero-image"
-          src="/assets/agora-hero.webp"
-          width="1200"
-          height="900"
-          fetchpriority="high"
-          alt="An audience watches a conference speaker while one attendee holds a phone."
-        />
-      </div>
-      <section class="participate" aria-labelledby="participate-heading">
-        <h2 id="participate-heading">Take part from your seat.</h2>
-        <dl>
-          <div><dt>Ask</dt><dd>Send a question tied to the slide that prompted it.</dd></div>
-          <div><dt>React</dt><dd>Let the speaker know what’s landing with a quick reaction.</dd></div>
-          <div><dt>Vote</dt><dd>Choose an answer when the presenter opens a live poll.</dd></div>
-        </dl>
+        <figure class="hero-visual">
+          <img
+            class="hero-image"
+            src="/assets/agora-hero.webp"
+            width="1200"
+            height="900"
+            fetchpriority="high"
+            alt="An audience watches a conference speaker while one attendee holds a phone."
+          />
+          <figcaption class="preview">
+            <p class="eyebrow">Example · Live poll</p>
+            <strong>What should we explore next?</strong>
+            <dl class="poll-results">
+              <div><dt>Live demo</dt><dd>68%</dd><dd class="poll-bar" style="--vote: 68%" aria-hidden="true"></dd></div>
+              <div><dt>Open Q&amp;A</dt><dd>32%</dd><dd class="poll-bar" style="--vote: 32%" aria-hidden="true"></dd></div>
+            </dl>
+          </figcaption>
+        </figure>
+      </section>
+      <section class="showcase" id="features" aria-labelledby="features-heading">
+        <div class="wrap">
+          <h2 id="features-heading">From first slide to follow-up.</h2>
+          <nav class="chapter-nav" aria-label="Features">
+            <a href="#prepare">Prepare</a>
+            <a href="#present">Present</a>
+            <a href="#participate">Participate</a>
+            <a href="#download">Download</a>
+          </nav>
+          <div class="showcase-grid">
+            <section class="chapter" id="prepare" aria-labelledby="prepare-heading">
+              <p class="eyebrow">Prepare</p>
+              <h3 id="prepare-heading">Build the deck</h3>
+              <dl>
+                <div><dt>Studio and Reveal.js</dt><dd>Create a deck in Studio or import a Reveal.js deck. Edit slides, apply your colors and logos, and publish at a shareable URL.</dd></div>
+                <div><dt>Reusable presentations</dt><dd>Duplicate slides, branding, and settings into a fresh deck with its own sessions and audience data.</dd></div>
+                <div><dt>Slide-level interactions</dt><dd>Author Q&amp;A slides, word clouds, and single-choice, multiple-choice, yes/no, or rating polls.</dd></div>
+              </dl>
+            </section>
+            <section class="chapter" id="present" aria-labelledby="present-heading">
+              <p class="eyebrow">Present</p>
+              <h3 id="present-heading">Run the room</h3>
+              <dl>
+                <div><dt>Live sessions and projector</dt><dd>Launch the deck from Admin, share a join link or QR code, and use Reveal.js keyboard navigation to sync the room.</dd></div>
+                <div><dt>Moderated questions on stage</dt><dd>Open ranked Q&amp;A, show a question with its original slide image when available, and mark it answered or dismiss it.</dd></div>
+                <div><dt>Results and branching</dt><dd>Reveal poll results, display word clouds inline, and confirm suggested slide jumps based on how the audience voted.</dd></div>
+                <div><dt>Reconnect and resume</dt><dd>Keep presenting through a backend interruption. Reconnecting restores the live session state.</dd></div>
+              </dl>
+            </section>
+            <section class="chapter" id="participate" aria-labelledby="participate-heading">
+              <p class="eyebrow">Participate</p>
+              <h3 id="participate-heading">Make every seat count</h3>
+              <dl>
+                <div><dt>Follow and Solo</dt><dd>Follow the speaker’s current slide title and number, or switch to Solo to revisit revealed slides at your own pace.</dd></div>
+                <div><dt>Questions and upvotes</dt><dd>Ask a question tied to a slide and upvote questions you want the speaker to answer.</dd></div>
+                <div><dt>Reactions, polls, and word clouds</dt><dd>Send an emoji reaction, vote when a poll opens, or contribute a short response to a word cloud.</dd></div>
+              </dl>
+            </section>
+            <section class="chapter" id="download" aria-labelledby="download-heading">
+              <p class="eyebrow">Download</p>
+              <h3 id="download-heading">Take the slides with you</h3>
+              <dl>
+                <div><dt>Individual slide images</dt><dd>Admins generate PNGs in the browser. Attendees can download available images for slides the speaker has revealed.</dd></div>
+                <div><dt>Full presentation PDF</dt><dd>Admins can upload a PDF exported with Reveal.js. The speaker’s visit to the designated ending slide unlocks the current PDF, including skipped slides.</dd></div>
+                <div><dt>Session controls and gated files</dt><dd>The presenter ends the session explicitly. Agora checks access before serving session downloads.</dd></div>
+              </dl>
+            </section>
+          </div>
+        </div>
+      </section>
+      <section class="closing wrap" aria-labelledby="closing-heading">
+        <div>
+          <h2 id="closing-heading">Hosting the next talk?</h2>
+          <p>Prepare your deck and launch a live session from Admin.</p>
+        </div>
+        <a class="primary-link" href="${escapeHtml(adminLoginHref)}">Open Admin</a>
       </section>
     </main>
     <footer class="site-footer">
-      <div class="wrap"><span>Agora</span><a href="${escapeHtml(adminLoginHref)}">Admin login</a></div>
+      <div class="wrap"><span>Agora</span><a href="#join-heading">Join a session</a></div>
     </footer>
 
     <script>
