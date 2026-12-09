@@ -941,3 +941,7 @@
 ### Landing visual refinement — 2026-12-08T23:07:56+00:00
 - Restyled the landing page with an off-white hero, saturated indigo showcase, distinct feature colors, and sample poll results. Startup E2E passed. Canonical baseline reproduced local skill-script ESLint errors.
 - Verified the revised landing at 1440, 768, and 375 px, then followed the feature link and submitted a full join URL against the Agora local server. Typecheck, format, scoped ESLint, all 240 tests, and the victory detector passed.
+
+### Interactive landing showcase — 2026-12-08T23:57:53+00:00
+- Added browser-local poll voting, reaction tallies, and question posting and upvote toggles. Existing E2E passed before changes.
+- Verified local Chromium flows at desktop and mobile widths, including keyboard voting, replacing votes, reaction tallies, safe question rendering, upvotes, refresh reset, and the join redirect. Typecheck and all 240 tests passed.

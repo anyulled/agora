@@ -119,14 +119,39 @@ export function renderLandingPageShell(adminLoginHref: string): string {
       }
       .preview .eyebrow { color: var(--ink); margin-bottom: .35rem; }
       .preview strong { display: block; font-size: 1.1rem; }
-      .poll-results { display: grid; gap: .45rem; margin-top: .65rem; }
-      .poll-results div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .5rem; }
-      .poll-results dt, .poll-results dd { font-size: .9rem; }
-      .poll-results dd { font-weight: 750; font-variant-numeric: tabular-nums; }
+      .poll-options { display: grid; gap: .45rem; margin-top: .65rem; }
+      .poll-choice {
+        display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .5rem;
+        width: 100%; text-align: left; padding: .38rem .55rem;
+      }
       .poll-bar {
         grid-column: 1 / -1; height: .3rem; border-radius: 1rem;
-        background: linear-gradient(to right, var(--ink) var(--vote), #b0c164 var(--vote));
+        background: linear-gradient(to right, currentColor var(--vote), #b8c482 var(--vote));
       }
+      .demo-button {
+        color: var(--ink); background: var(--surface); border-color: #76748a;
+      }
+      .demo-button:hover { background: var(--background); }
+      .demo-button[aria-pressed="true"] { color: white; background: var(--stage); border-color: var(--stage); }
+      .demo-status { min-height: 1.5em; margin-top: .45rem; font-size: .9rem; }
+      .poll-jump { display: inline-flex; align-items: center; min-height: 44px; margin-block: .4rem; }
+      .demo { margin-block: 1.55rem 2rem; }
+      .demo h3 { font-size: clamp(1.55rem, 3vw, 2.2rem); letter-spacing: -.035em; }
+      .demo > p { max-width: 62ch; }
+      .demo-grid { display: grid; gap: .9rem; align-items: start; }
+      .demo-panel { color: var(--ink); background: var(--surface); border-radius: .85rem; padding: clamp(1rem, 3vw, 1.5rem); }
+      .demo-panel :focus-visible { outline-color: var(--accent); }
+      .demo-panel h4 { margin: 0 0 .45rem; font-size: 1.25rem; }
+      .reaction-buttons { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .75rem; }
+      .question-list {
+        list-style: none; padding: 0; margin: .8rem 0 0; max-height: 17rem; overflow: auto;
+      }
+      .question-list li {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: .65rem; margin-top: .5rem; border-top: 1px solid var(--line); padding: .5rem 0;
+      }
+      .question-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      .question-list button { flex-shrink: 0; }
       .showcase { color: white; background: var(--stage); padding-block: clamp(2.75rem, 6vw, 5rem); }
       .showcase :focus-visible { outline-color: var(--lime); }
       .chapter-nav { margin-block: 1rem 2rem; color: var(--lime); }
@@ -150,7 +175,7 @@ export function renderLandingPageShell(adminLoginHref: string): string {
       .primary-link { padding: .55rem 1rem; text-decoration: none; }
       .site-footer { border-top: 1px solid var(--line); padding-block: 1rem; color: var(--muted); }
       @media (min-width: 45rem) {
-        .showcase-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .showcase-grid, .demo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
       @media (min-width: 57rem) {
         .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
@@ -200,13 +225,20 @@ export function renderLandingPageShell(adminLoginHref: string): string {
             fetchpriority="high"
             alt="An audience watches a conference speaker while one attendee holds a phone."
           />
-          <figcaption class="preview">
-            <p class="eyebrow">Example · Live poll</p>
-            <strong>What should we explore next?</strong>
-            <dl class="poll-results">
-              <div><dt>Live demo</dt><dd>68%</dd><dd class="poll-bar" style="--vote: 68%" aria-hidden="true"></dd></div>
-              <div><dt>Open Q&amp;A</dt><dd>32%</dd><dd class="poll-bar" style="--vote: 32%" aria-hidden="true"></dd></div>
-            </dl>
+          <figcaption class="preview" id="sample-poll" tabindex="-1">
+            <p class="eyebrow">Demo · Live poll</p>
+            <strong id="poll-question">What should we explore next?</strong>
+            <div class="poll-options" role="group" aria-labelledby="poll-question">
+              <button class="demo-button poll-choice" type="button" aria-pressed="false" data-votes="17">
+                <span>Live demo</span><span class="poll-percent">68%</span>
+                <span class="poll-bar" style="--vote: 68%" aria-hidden="true"></span>
+              </button>
+              <button class="demo-button poll-choice" type="button" aria-pressed="false" data-votes="8">
+                <span>Open Q&amp;A</span><span class="poll-percent">32%</span>
+                <span class="poll-bar" style="--vote: 32%" aria-hidden="true"></span>
+              </button>
+            </div>
+            <p class="demo-status" id="poll-status" role="status">Pick an option to vote.</p>
           </figcaption>
         </figure>
       </section>
@@ -219,6 +251,47 @@ export function renderLandingPageShell(adminLoginHref: string): string {
             <a href="#participate">Participate</a>
             <a href="#download">Download</a>
           </nav>
+          <section class="demo" aria-labelledby="demo-heading">
+            <h3 id="demo-heading">Try it from your seat</h3>
+            <p>These are sample interactions. Your votes, reactions, and questions stay on this page until you refresh.</p>
+            <a class="poll-jump" href="#sample-poll">Try the sample poll ↑</a>
+            <div class="demo-grid">
+              <section class="demo-panel" aria-labelledby="reaction-heading">
+                <h4 id="reaction-heading">Send a reaction</h4>
+                <p>Show how the current slide is landing.</p>
+                <div class="reaction-buttons">
+                  <button class="demo-button" type="button" data-reaction="Thumbs up"><span aria-hidden="true">👍</span> Thumbs up <span class="reaction-count">0</span></button>
+                  <button class="demo-button" type="button" data-reaction="Thinking"><span aria-hidden="true">🤔</span> Thinking <span class="reaction-count">0</span></button>
+                  <button class="demo-button" type="button" data-reaction="Love"><span aria-hidden="true">❤️</span> Love <span class="reaction-count">0</span></button>
+                  <button class="demo-button" type="button" data-reaction="Sleepy"><span aria-hidden="true">😴</span> Sleepy <span class="reaction-count">0</span></button>
+                </div>
+                <p class="demo-status" id="reaction-status" role="status"></p>
+              </section>
+              <section class="demo-panel" aria-labelledby="qa-demo-heading">
+                <h4 id="qa-demo-heading">Try Q&amp;A</h4>
+                <form id="qa-demo-form">
+                  <label for="demo-question">Your question</label>
+                  <div class="form-row">
+                    <input id="demo-question" name="question" type="text" required maxlength="200" autocomplete="off" />
+                    <button type="submit">Post question</button>
+                  </div>
+                </form>
+                <p class="demo-status" id="qa-demo-status" role="status"></p>
+                <ul class="question-list" id="demo-questions" aria-label="Demo questions">
+                  <li>
+                    <span class="question-text">Can I revisit slides during a talk?</span>
+                    <button type="button" class="demo-button" aria-pressed="false">Upvote <span class="upvote-count">3</span></button>
+                  </li>
+                </ul>
+                <template id="demo-question-row">
+                  <li>
+                    <span class="question-text"></span>
+                    <button type="button" class="demo-button" aria-pressed="false">Upvote <span class="upvote-count">0</span></button>
+                  </li>
+                </template>
+              </section>
+            </div>
+          </section>
           <div class="showcase-grid">
             <section class="chapter" id="prepare" aria-labelledby="prepare-heading">
               <p class="eyebrow">Prepare</p>
@@ -311,6 +384,66 @@ export function renderLandingPageShell(adminLoginHref: string): string {
         }
 
         window.location.href = '/audience/' + encodeURIComponent(value);
+      });
+      const pollChoices = [...document.querySelectorAll('.poll-choice')];
+      const pollStatus = document.getElementById('poll-status');
+      const sampleVoteTotal = pollChoices.reduce((total, choice) => total + Number(choice.dataset.votes), 0);
+      for (const choice of pollChoices) {
+        choice.addEventListener('click', () => {
+          for (const option of pollChoices) {
+            const selected = choice === option;
+            const votes = Number(option.dataset.votes) + Number(selected);
+            const share = Math.round(votes * 100 / (sampleVoteTotal + 1)) + '%';
+            option.setAttribute('aria-pressed', String(selected));
+            option.querySelector('.poll-percent').textContent = share;
+            option.querySelector('.poll-bar').style.setProperty('--vote', share);
+          }
+          pollStatus.textContent = 'Your vote: ' + choice.firstElementChild.textContent + '. You can change it.';
+        });
+      }
+
+      const reactionStatus = document.getElementById('reaction-status');
+      for (const reaction of document.querySelectorAll('[data-reaction]')) {
+        reaction.addEventListener('click', () => {
+          const count = reaction.querySelector('.reaction-count');
+          const total = Number(count.textContent) + 1;
+          count.textContent = total;
+          reactionStatus.textContent = reaction.dataset.reaction + ' sent. Total for this reaction: ' + total + '.';
+        });
+      }
+
+      const questionForm = document.getElementById('qa-demo-form');
+      const questionInput = document.getElementById('demo-question');
+      const questionStatus = document.getElementById('qa-demo-status');
+      const questions = document.getElementById('demo-questions');
+      const questionTemplate = document.getElementById('demo-question-row');
+      questionInput.addEventListener('input', () => questionInput.setCustomValidity(''));
+      questionForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const text = questionInput.value.trim();
+        if (!text) {
+          questionInput.setCustomValidity('Enter a question to post.');
+          questionInput.reportValidity();
+          return;
+        }
+        const question = questionTemplate.content.cloneNode(true);
+        question.querySelector('.question-text').textContent = text;
+        questions.prepend(question);
+        questions.scrollTop = 0;
+        questionForm.reset();
+        questionStatus.textContent = 'Your question appeared in the demo.';
+        questionInput.focus();
+      });
+
+      questions.addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        const selected = button.getAttribute('aria-pressed') !== 'true';
+        const count = button.querySelector('.upvote-count');
+        const total = Number(count.textContent) + (selected ? 1 : -1);
+        button.setAttribute('aria-pressed', String(selected));
+        count.textContent = total;
+        questionStatus.textContent = 'Upvote ' + (selected ? 'added' : 'removed') + '. Total upvotes: ' + total + '.';
       });
     </script>
   </body>
