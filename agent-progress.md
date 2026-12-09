@@ -945,3 +945,7 @@
 ### Interactive landing showcase — 2026-12-08T23:57:53+00:00
 - Added browser-local poll voting, reaction tallies, and question posting and upvote toggles. Existing E2E passed before changes.
 - Verified local Chromium flows at desktop and mobile widths, including keyboard voting, replacing votes, reaction tallies, safe question rendering, upvotes, refresh reset, and the join redirect. Typecheck and all 240 tests passed.
+
+### Interactive landing production release — 2026-12-09T10:18:00Z
+- Pushed feature commit `0395f52` and deployed Worker `c033c224-fe04-4f1a-a37f-41f623f5a7b5` to 100% of production traffic. Baseline and E2E passed.
+- Production Chromium verified voting and changing the sample vote, a reaction tally, posting and upvoting a demo question, refresh reset, and both session-code and full-link paths. Anonymous join returned HTTP 201 and displayed the current slide. The attendee followed a projector advance, and the test session finished with HTTP 200 and status completed.
