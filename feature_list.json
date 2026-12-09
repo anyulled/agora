@@ -149,9 +149,15 @@
           "target": "Ego Browser: refreshed landing at 1440, 768 and 375 px; sample poll, feature navigation and full join URL",
           "timestamp": "2026-12-08T23:11:14Z",
           "result": "passed"
+        },
+        {
+          "type": "local_smoke",
+          "target": "Ego Browser: demo keyboard voting and vote changes, reaction tallies, question validation and plain-text posting, upvote toggle, refresh reset, and join redirect at desktop and mobile widths",
+          "timestamp": "2026-12-08T23:58:41Z",
+          "result": "passed"
         }
       ],
-      "notes": "Includes scheduled -> live -> completed lifecycle, Durable Object SQLite persistence (session_state, participants, _do_kv), WebSocket reconnect state restoration, Admin/Presenter QR code & join URL rendering, and OpenAPI 3.1.0 endpoint documentation. The public homepage uses a high-contrast feature showcase and sample poll results to introduce deck preparation, live delivery, audience participation, and downloads. It accepts session codes and join links and links to the configured Admin portal."
+      "notes": "Includes scheduled -> live -> completed lifecycle, Durable Object SQLite persistence (session_state, participants, _do_kv), WebSocket reconnect state restoration, Admin/Presenter QR code & join URL rendering, and OpenAPI 3.1.0 endpoint documentation. The public homepage uses a feature showcase with a browser-local sample poll, reactions, and Q&A to introduce deck preparation, live delivery, audience participation, and downloads. It accepts session codes and join links and links to the configured Admin portal."
     },
     {
       "id": "SPEC-003",
