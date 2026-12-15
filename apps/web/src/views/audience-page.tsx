@@ -26,9 +26,11 @@ import { Button, buttonVariants } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Input, Label, Textarea } from '../components/ui/fields';
 import {
+  buildSameOriginWsUrl,
   cn,
   readLocalStorage,
   readSessionStorage,
+  sanitizeIdentifier,
   writeLocalStorage,
   writeSessionStorage,
 } from '../lib/utils';
@@ -104,7 +106,9 @@ export function AudiencePage({ sessionId }: { sessionId: string }) {
   }, [apiFetch, sessionId]);
 
   useEffect(() => {
-    if (!participantToken) return;
+    const safeSessionId = sanitizeIdentifier(sessionId);
+    const safeToken = sanitizeIdentifier(participantToken);
+    if (!safeSessionId || !safeToken) return;
     let closed = false;
     let ws: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -112,9 +116,11 @@ export function AudiencePage({ sessionId }: { sessionId: string }) {
 
     const connect = () => {
       if (closed) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/api/v1/sessions/${encodeURIComponent(sessionId)}/ws?token=${encodeURIComponent(participantToken)}`;
-      ws = new WebSocket(url);
+      const wsUrl = buildSameOriginWsUrl(
+        `/api/v1/sessions/${encodeURIComponent(safeSessionId)}/ws`,
+        { token: safeToken },
+      );
+      ws = new WebSocket(wsUrl);
       ws.addEventListener('open', () => {
         retryCount = 0;
         setConnected(true);
