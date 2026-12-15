@@ -1,5 +1,5 @@
-import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { WebSocketServer } from 'ws';
@@ -25,34 +25,54 @@ function rejectUpgrade(socket, status = 403) {
   socket.write(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\n\r\n`);
   socket.destroy();
 }
+
+function isViteModuleRequest(pathname) {
+  return (
+    pathname.startsWith('/@') ||
+    pathname.startsWith('/src/') ||
+    pathname.startsWith('/node_modules/') ||
+    pathname.endsWith('.tsx') ||
+    pathname.endsWith('.ts')
+  );
+}
+
+const publicStaticMimeTypes = new Map([
+  ['.webp', 'image/webp'],
+  ['.svg', 'image/svg+xml'],
+  ['.css', 'text/css; charset=utf-8'],
+  ['.js', 'application/javascript; charset=utf-8'],
+  ['.png', 'image/png'],
+]);
+
+const server = createServer();
+
 const vite = await createViteServer({
-  root: process.cwd(),
-  configFile: false,
+  configFile: path.resolve('apps/web/vite.config.ts'),
   appType: 'custom',
-  logLevel: 'error',
-  optimizeDeps: { noDiscovery: true },
-  server: { middlewareMode: true, hmr: false },
+  logLevel: 'warn',
+  server: {
+    middlewareMode: true,
+    hmr: { server },
+  },
 });
+
 const { createAgoraWorkerApp, createLocalCloudflareEnv } = await vite.ssrLoadModule(
-  '/apps/worker/src/index.ts',
+  path.resolve('apps/worker/src/index.ts'),
 );
-const env = createLocalCloudflareEnv({
-  persistDir: path.resolve('.agora-local'),
-  adminToken: process.env.AGORA_ADMIN_TOKEN || 'agora-admin-secret-token',
-});
+const env = {
+  ...createLocalCloudflareEnv({
+    persistDir: path.resolve('.agora-local'),
+    adminToken: process.env.AGORA_ADMIN_TOKEN || 'agora-admin-secret-token',
+  }),
+  VITE_DEV_CLIENT_ENTRY: '/src/entry-client.tsx',
+};
 const app = createAgoraWorkerApp({
   adminToken: env.ADMIN_TOKEN,
   allowedOrigins: Array.from(allowedOrigins),
 });
 const sockets = new WebSocketServer({ noServer: true });
 
-const publicImageTypes = new Map([
-  ['/assets/agora-hero.webp', 'image/webp'],
-  ['/assets/agora-logo.svg', 'image/svg+xml'],
-  ['/favicon.svg', 'image/svg+xml'],
-]);
-
-const server = createServer(async (incoming, outgoing) => {
+server.on('request', async (incoming, outgoing) => {
   try {
     const requestUrl = resolveLocalRequestUrl(incoming.url);
     if (!requestUrl) {
@@ -60,19 +80,40 @@ const server = createServer(async (incoming, outgoing) => {
       outgoing.end(JSON.stringify({ error: 'Invalid local request URL' }));
       return;
     }
-    const assetType = publicImageTypes.get(requestUrl.pathname);
-    if ((incoming.method === 'GET' || incoming.method === 'HEAD') && assetType) {
-      const image = await readFile(
-        new URL(`../apps/worker/public${requestUrl.pathname}`, import.meta.url),
-      );
-      outgoing.writeHead(200, {
-        'Content-Type': assetType,
-        'Content-Length': image.length,
-        'X-Content-Type-Options': 'nosniff',
-      });
-      outgoing.end(incoming.method === 'HEAD' ? undefined : image);
+
+    if (isViteModuleRequest(requestUrl.pathname)) {
+      vite.middlewares(incoming, outgoing);
       return;
     }
+
+    if (
+      (incoming.method === 'GET' || incoming.method === 'HEAD') &&
+      (requestUrl.pathname === '/favicon.svg' ||
+        (requestUrl.pathname.startsWith('/assets/') &&
+          requestUrl.pathname !== '/assets/agora-reveal-plugin.js'))
+    ) {
+      const ext = path.extname(requestUrl.pathname);
+      const mimeType = publicStaticMimeTypes.get(ext);
+      if (mimeType) {
+        try {
+          const publicDir = path.resolve('apps/worker/public');
+          const resolvedAsset = path.resolve(publicDir, `.${requestUrl.pathname}`);
+          if (resolvedAsset.startsWith(publicDir)) {
+            const bytes = await readFile(resolvedAsset);
+            outgoing.writeHead(200, {
+              'Content-Type': mimeType,
+              'Content-Length': bytes.length,
+              'X-Content-Type-Options': 'nosniff',
+            });
+            outgoing.end(incoming.method === 'HEAD' ? undefined : bytes);
+            return;
+          }
+        } catch {
+          // Fall through to Worker if asset file does not exist on disk
+        }
+      }
+    }
+
     const chunks = [];
     let bodySize = 0;
     let tooLarge = false;
@@ -97,6 +138,22 @@ const server = createServer(async (incoming, outgoing) => {
       ...(body.length ? { body, duplex: 'half' } : {}),
     });
     const response = await app.fetch(request, env);
+    const contentType = response.headers.get('content-type') || '';
+    const shouldTransformHtml =
+      contentType.includes('text/html') &&
+      !requestUrl.pathname.startsWith('/deck/') &&
+      !requestUrl.pathname.startsWith('/p/') &&
+      requestUrl.searchParams.get('fragment') !== '1';
+
+    if (shouldTransformHtml) {
+      const rawHtml = await response.text();
+      const transformed = await vite.transformIndexHtml(requestUrl.pathname, rawHtml);
+      const { 'content-length': _ignoredLength, ...headers } = Object.fromEntries(response.headers);
+      outgoing.writeHead(response.status, headers);
+      outgoing.end(transformed);
+      return;
+    }
+
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   } catch (error) {
@@ -107,6 +164,10 @@ const server = createServer(async (incoming, outgoing) => {
 });
 
 server.on('upgrade', async (incoming, socket, head) => {
+  const wsProto = String(incoming.headers['sec-websocket-protocol'] || '');
+  if (wsProto.includes('vite-hmr')) {
+    return;
+  }
   const requestUrl = resolveLocalRequestUrl(incoming.url);
   if (!requestUrl) {
     rejectUpgrade(socket, 400);
@@ -150,7 +211,7 @@ server.on('upgrade', async (incoming, socket, head) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`Agora local server: ${apiOrigin}`);
+  console.log(`Agora local server (Vite HMR enabled): ${apiOrigin}`);
   console.log(`Agora Admin & 2D Studio: ${apiOrigin}/admin`);
 });
 
