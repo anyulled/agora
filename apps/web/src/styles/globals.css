@@ -125,6 +125,12 @@
   animation: floatUpAndFade 2.9s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .floating-reaction {
+    animation: none;
+  }
+}
+
 .projector-slide-content {
   width: 100%;
   min-height: 65vh;

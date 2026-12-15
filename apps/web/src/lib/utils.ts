@@ -19,17 +19,9 @@ export function sanitizeIdentifier(raw: string | null | undefined): string | nul
 }
 
 export function buildSameOriginWsUrl(pathname: string, params?: Record<string, string>): string {
-  const base = new URL(window.location.href);
-  base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
-  base.pathname = pathname;
-  base.search = '';
-  base.hash = '';
-  if (params) {
-    for (const [key, value] of Object.entries(params)) {
-      base.searchParams.set(key, value);
-    }
-  }
-  return base.toString();
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const query = params ? new URLSearchParams(params).toString() : '';
+  return `${proto}//${window.location.host}${pathname}${query ? `?${query}` : ''}`;
 }
 
 export function stripTrailingSlashes(raw: string | undefined): string {

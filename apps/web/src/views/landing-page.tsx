@@ -149,16 +149,17 @@ export function normalizeJoinSessionInput(raw: string): string {
       if (audienceIdx !== -1 && segments[audienceIdx + 1]) {
         value = segments[audienceIdx + 1]!;
       } else if (segments.length > 0) {
-        value = segments[segments.length - 1]!;
+        value = segments.at(-1)!;
       }
     }
   } catch {
     // Ignore malformed URL input and treat as raw code
   }
-  return value
-    .replace(/^\/?audience\//, '')
-    .replace(/^\/+/, '')
-    .replace(/\/+$/, '');
+  let normalized = value.replace(/^\/?audience\//, '').replace(/^\/+/, '');
+  while (normalized.endsWith('/')) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
 }
 
 export function LandingPage({ adminLoginHref }: { adminLoginHref: string }) {
