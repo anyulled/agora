@@ -4,6 +4,7 @@ import type { ProjectorStageBootstrap } from '../bootstrap';
 import { ThemeToggle } from '../components/theme/theme-toggle';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { buildSameOriginWsUrl, sanitizeIdentifier } from '../lib/utils';
 
 const REVEAL_KEY_CODES: Readonly<Record<string, number>> = {
   ArrowLeft: 37,
@@ -33,7 +34,6 @@ export function ProjectorStagePage({
   const [slides, setSlides] = useState<SlideMetadata[]>(presentation.slides ?? []);
   const [currentSlideId, setCurrentSlideId] = useState<string | null>(session.currentSlideId);
   const [questions, setQuestions] = useState<AudienceQuestion[]>([]);
-  const [fallbackHtml, setFallbackHtml] = useState('');
   const [selectedQuestion, setSelectedQuestion] = useState<string>('');
   const [stageStatus, setStageStatus] = useState('');
   const [qaStatus, setQaStatus] = useState('');
@@ -83,23 +83,16 @@ export function ProjectorStagePage({
     const version = ++refreshVersionRef.current;
     try {
       const next = await stageApi<AudienceSafeSessionView>(sessionApiPath);
-      const fragment = !hasDeck
-        ? await fetch(`/projector/${encodeURIComponent(session.id)}?fragment=1`).then((res) => {
-            if (!res.ok) throw new Error('Slide unavailable');
-            return res.text();
-          })
-        : null;
       if (version !== refreshVersionRef.current) return;
       setSessionStatus(next.session.status);
       setSlides(next.slides ?? []);
       setCurrentSlideId(next.session.currentSlideId);
       setQuestions(next.questions ?? []);
       setQaLoadError(false);
-      if (fragment !== null) setFallbackHtml(fragment);
     } catch {
       setQaLoadError(true);
     }
-  }, [hasDeck, session.id, sessionApiPath, stageApi]);
+  }, [sessionApiPath, stageApi]);
 
   const closePanel = useCallback(() => {
     const prev = activePanelRef.current;
@@ -266,14 +259,17 @@ export function ProjectorStagePage({
   }, [closePanel, hasDeck, hideQuestionBanner, navigateFallback, openOrTogglePanel]);
 
   useEffect(() => {
+    const safeSessionId = sanitizeIdentifier(session.id);
+    if (!safeSessionId) return;
     let closing = false;
     let socket: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connect = () => {
       if (closing) return;
-      const proto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
-      socket = new WebSocket(`${proto}${window.location.host}${sessionApiPath}/ws`);
+      socket = new WebSocket(
+        buildSameOriginWsUrl(`/api/v1/sessions/${encodeURIComponent(safeSessionId)}/ws`),
+      );
       socket.addEventListener('open', () => void refresh());
       socket.addEventListener('message', (ev) => {
         try {
@@ -303,7 +299,7 @@ export function ProjectorStagePage({
       if (retryTimer) clearTimeout(retryTimer);
       socket?.close();
     };
-  }, [refresh, sessionApiPath]);
+  }, [refresh, session.id]);
 
   const handleModerateQuestion = async (questionId: string, status: 'answered' | 'dismissed') => {
     setBusyQuestionId(questionId);
@@ -354,10 +350,14 @@ export function ProjectorStagePage({
         <main
           id="stage-fallback"
           aria-live="polite"
-          className="grid min-h-dvh place-items-center px-6 py-12 text-center [&_.projector-questions-list]:hidden"
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: Trusted sanitized fragment from same-origin Worker /projector/:id?fragment=1
-          dangerouslySetInnerHTML={fallbackHtml ? { __html: fallbackHtml } : undefined}
-        />
+          className="grid min-h-dvh place-items-center px-6 py-12 text-center"
+        >
+          <div className="projector-slide-content">
+            <h1 className="text-4xl font-bold tracking-tight sm:text-6xl">
+              {slides.find((s) => s.id === currentSlideId)?.title || presentation.title}
+            </h1>
+          </div>
+        </main>
       )}
 
       <nav

@@ -10,6 +10,28 @@ export function normalizeAdminToken(raw: string | null | undefined): string {
   return /^Bearer\s+/i.test(trimmed) ? trimmed.replace(/^Bearer\s+/i, '').trim() : trimmed;
 }
 
+const SAFE_IDENTIFIER_RE = /^[a-zA-Z0-9._-]{1,256}$/;
+
+export function sanitizeIdentifier(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  return SAFE_IDENTIFIER_RE.test(trimmed) ? trimmed : null;
+}
+
+export function buildSameOriginWsUrl(pathname: string, params?: Record<string, string>): string {
+  const base = new URL(window.location.href);
+  base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
+  base.pathname = pathname;
+  base.search = '';
+  base.hash = '';
+  if (params) {
+    for (const [key, value] of Object.entries(params)) {
+      base.searchParams.set(key, value);
+    }
+  }
+  return base.toString();
+}
+
 export function stripTrailingSlashes(raw: string | undefined): string {
   let out = (raw ?? '').trim();
   while (out.endsWith('/')) {

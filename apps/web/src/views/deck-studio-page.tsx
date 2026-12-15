@@ -27,13 +27,7 @@ import { Badge } from '../components/ui/badge';
 import { Button, buttonVariants } from '../components/ui/button';
 import { Input, Label, Select, Textarea } from '../components/ui/fields';
 import { buildRevealPreviewHtml, compactSlideCoordinates } from '../lib/deck-preview';
-import {
-  cn,
-  normalizeAdminToken,
-  readSessionStorage,
-  stripTrailingSlashes,
-  writeSessionStorage,
-} from '../lib/utils';
+import { cn, normalizeAdminToken, stripTrailingSlashes } from '../lib/utils';
 
 interface UploadedDeckImage {
   filename: string;
@@ -70,10 +64,7 @@ export function DeckStudioPage({
   publicOrigin: rawPublicOrigin,
 }: Omit<DeckEditorBootstrap, 'page'>) {
   const publicOrigin = stripTrailingSlashes(rawPublicOrigin);
-  const [adminToken, setAdminToken] = useState<string>(() => {
-    const stored = normalizeAdminToken(readSessionStorage('agora-admin-token'));
-    return stored || localDevToken || '';
-  });
+  const [adminToken, setAdminToken] = useState<string>(() => localDevToken || '');
 
   const [doc, setDoc] = useState<DeckDocument>(() => ({
     title: presentation.title || 'Untitled Presentation',
@@ -112,11 +103,9 @@ export function DeckStudioPage({
     const queryToken = normalizeAdminToken(
       new URLSearchParams(window.location.search).get('token'),
     );
-    const stored = normalizeAdminToken(readSessionStorage('agora-admin-token'));
-    const resolved = queryToken || stored || localDevToken || '';
+    const resolved = queryToken || localDevToken || '';
     if (resolved) {
       setAdminToken(resolved);
-      writeSessionStorage('agora-admin-token', resolved);
     }
   }, [localDevToken]);
 
@@ -183,6 +172,12 @@ export function DeckStudioPage({
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (
+        event.origin !== window.location.origin ||
+        event.source !== previewFrameRef.current?.contentWindow
+      ) {
+        return;
+      }
       const payload = event.data as { type?: string; h?: number; v?: number } | null;
       if (payload?.type === 'agora-preview-slidechanged') {
         const idx = docRef.current.slides.findIndex(
@@ -257,7 +252,7 @@ export function DeckStudioPage({
     if (target) {
       previewFrameRef.current?.contentWindow?.postMessage(
         { type: 'agora-editor-goto', h: target.horizontalIndex, v: target.verticalIndex },
-        '*',
+        window.location.origin,
       );
     }
   };
@@ -590,10 +585,7 @@ export function DeckStudioPage({
               type="password"
               aria-label="Admin token"
               value={adminToken}
-              onChange={(e) => {
-                setAdminToken(e.target.value);
-                writeSessionStorage('agora-admin-token', normalizeAdminToken(e.target.value));
-              }}
+              onChange={(e) => setAdminToken(e.target.value)}
               placeholder="Admin token"
               className="h-8 w-32"
             />

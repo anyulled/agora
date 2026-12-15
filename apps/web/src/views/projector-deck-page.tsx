@@ -1,10 +1,16 @@
-import type { AudienceQuestion, PollResultsSummary } from '@agora/contracts';
+import type {
+  AudienceQuestion,
+  AudienceSafeSessionView,
+  PollResultsSummary,
+  SlideMetadata,
+} from '@agora/contracts';
 import { MessageSquare, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectorDeckBootstrap } from '../bootstrap';
 import { ThemeToggle } from '../components/theme/theme-toggle';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { buildSameOriginWsUrl, sanitizeIdentifier } from '../lib/utils';
 
 interface FloatingEmoji {
   id: number;
@@ -388,19 +394,21 @@ export function ProjectorDeckPage({ session, presentation }: Omit<ProjectorDeckB
 }
 
 export function ProjectorFallbackPage({ sessionId }: { sessionId: string }) {
-  const [fragmentHtml, setFragmentHtml] = useState('');
+  const [view, setView] = useState<AudienceSafeSessionView | null>(null);
 
   useEffect(() => {
+    const safeSessionId = sanitizeIdentifier(sessionId);
+    if (!safeSessionId) return;
     let closed = false;
     let ws: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const loadFragment = async () => {
+    const loadState = async () => {
       try {
-        const res = await fetch(`/projector/${encodeURIComponent(sessionId)}?fragment=1`);
+        const res = await fetch(`/api/v1/sessions/${encodeURIComponent(safeSessionId)}`);
         if (!res.ok) return;
-        const html = await res.text();
-        if (!closed) setFragmentHtml(html);
+        const data = (await res.json()) as AudienceSafeSessionView;
+        if (!closed) setView(data);
       } catch {
         // Ignore transient offline error
       }
@@ -408,19 +416,18 @@ export function ProjectorFallbackPage({ sessionId }: { sessionId: string }) {
 
     const connect = () => {
       if (closed) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(
-        `${proto}//${window.location.host}/api/v1/sessions/${encodeURIComponent(sessionId)}/ws`,
+        buildSameOriginWsUrl(`/api/v1/sessions/${encodeURIComponent(safeSessionId)}/ws`),
       );
-      ws.addEventListener('message', () => void loadFragment());
+      ws.addEventListener('message', () => void loadState());
       ws.addEventListener('close', () => {
         if (!closed) retryTimer = setTimeout(connect, 1500);
       });
     };
 
-    void loadFragment();
+    void loadState();
     connect();
-    const poll = setInterval(() => void loadFragment(), 3500);
+    const poll = setInterval(() => void loadState(), 3500);
     return () => {
       closed = true;
       if (retryTimer) clearTimeout(retryTimer);
@@ -428,6 +435,12 @@ export function ProjectorFallbackPage({ sessionId }: { sessionId: string }) {
       ws?.close();
     };
   }, [sessionId]);
+
+  const currentSlide: SlideMetadata | null =
+    view?.slides.find((s) => s.id === view.session.currentSlideId) ?? null;
+  const qaQuestions = [...(view?.questions ?? [])]
+    .filter((q) => q.status !== 'dismissed')
+    .sort((a, b) => b.upvotes - a.upvotes);
 
   return (
     <div className="relative grid min-h-dvh place-items-center bg-background p-4 text-foreground">
@@ -437,13 +450,38 @@ export function ProjectorFallbackPage({ sessionId }: { sessionId: string }) {
       <main
         id="projector-root"
         className="grid min-h-[calc(100dvh-2rem)] w-[min(1200px,calc(100vw-2rem))] place-items-center rounded-2xl border border-border bg-card p-8 shadow-xl"
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: Trusted sanitized fragment from same-origin Worker /projector/:id?fragment=1
-        dangerouslySetInnerHTML={
-          fragmentHtml
-            ? { __html: fragmentHtml }
-            : { __html: '<p class="text-sm text-muted-foreground">Loading projector view...</p>' }
-        }
-      />
+      >
+        {!view ? (
+          <p className="text-sm text-muted-foreground">Loading projector view...</p>
+        ) : currentSlide?.isQaSlide ? (
+          <section className="projector-qa-slide w-full">
+            <h2 className="text-center">{currentSlide.title || 'Live Q&A'}</h2>
+            {qaQuestions.length === 0 ? (
+              <p className="text-center text-sm text-muted-foreground">
+                No questions submitted yet.
+              </p>
+            ) : (
+              <ul className="projector-questions-list">
+                {qaQuestions.map((q) => (
+                  <li key={q.id} className="projector-question-item">
+                    <span className="font-bold text-primary tabular-nums">{q.upvotes} votes</span>
+                    <span className="text-lg font-medium wrap-anywhere">{q.content}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : (
+          <section className="projector-slide-content">
+            <div>
+              <h1>{currentSlide?.title || 'Live Session'}</h1>
+              <p className="text-sm text-muted-foreground">
+                {currentSlide ? `Slide ${currentSlide.order + 1}` : view.session.status}
+              </p>
+            </div>
+          </section>
+        )}
+      </main>
     </div>
   );
 }

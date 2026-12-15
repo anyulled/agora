@@ -59,9 +59,13 @@ interface RevealWindowLike {
 }
 
 export function installAgoraRevealRuntime(globalObj: RevealWindowLike): void {
+  const SAFE_PARAM_RE = /^[a-zA-Z0-9._-]{1,256}$/;
+
   function getQueryParam(name: string): string | null {
     const match = new RegExp(`[?&]${name}=([^&]*)`).exec(window.location.search);
-    return match?.[1] ? decodeURIComponent(match[1].replace(/\+/g, ' ')) : null;
+    if (!match?.[1]) return null;
+    const decoded = decodeURIComponent(match[1].replace(/\+/g, ' ')).trim();
+    return SAFE_PARAM_RE.test(decoded) ? decoded : null;
   }
 
   function getSlideId(slideEl: HTMLElement | null, h: number, v: number): string {
@@ -131,7 +135,8 @@ export function installAgoraRevealRuntime(globalObj: RevealWindowLike): void {
       let stageMoved = false;
       let restoringStage = false;
 
-      if (!sessionId || initialized) return;
+      if (!sessionId || !SAFE_PARAM_RE.test(sessionId) || initialized) return;
+      const safeSessionId = sessionId;
       initialized = true;
 
       injectAgoraSlideStylesOnce();
@@ -318,7 +323,11 @@ export function installAgoraRevealRuntime(globalObj: RevealWindowLike): void {
         const version = ++refreshVersion;
         const navigation = navigationVersion;
         const fetchOpts = token ? { headers: { Authorization: `Bearer ${token}` } } : undefined;
-        fetch(`/api/v1/sessions/${encodeURIComponent(sessionId!)}`, fetchOpts)
+        const stateUrl = new URL(
+          `/api/v1/sessions/${encodeURIComponent(safeSessionId)}`,
+          window.location.origin,
+        );
+        fetch(stateUrl.toString(), fetchOpts)
           .then((res) => (res.ok ? (res.json() as Promise<RuntimeSessionSnapshot>) : null))
           .then((data) => {
             if (!data || version !== refreshVersion) return;
@@ -355,9 +364,15 @@ export function installAgoraRevealRuntime(globalObj: RevealWindowLike): void {
           .catch(() => {});
       }
 
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      let wsUrl = `${protocol}//${window.location.host}/api/v1/sessions/${encodeURIComponent(sessionId)}/ws`;
-      if (token) wsUrl += `?token=${encodeURIComponent(token)}`;
+      const wsEndpoint = new URL(
+        `/api/v1/sessions/${encodeURIComponent(safeSessionId)}/ws`,
+        window.location.href,
+      );
+      wsEndpoint.protocol = wsEndpoint.protocol === 'https:' ? 'wss:' : 'ws:';
+      wsEndpoint.search = '';
+      wsEndpoint.hash = '';
+      if (token) wsEndpoint.searchParams.set('token', token);
+      const wsUrl = wsEndpoint.toString();
 
       let ws: WebSocket | null = null;
 

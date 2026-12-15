@@ -27,13 +27,7 @@ import {
   DialogTitle,
 } from '../components/ui/dialog';
 import { Input, Label } from '../components/ui/fields';
-import {
-  cn,
-  normalizeAdminToken,
-  readSessionStorage,
-  stripTrailingSlashes,
-  writeSessionStorage,
-} from '../lib/utils';
+import { cn, normalizeAdminToken, stripTrailingSlashes } from '../lib/utils';
 
 interface ApiError extends Error {
   status?: number;
@@ -48,10 +42,7 @@ export function AdminPage({
   const publicOrigin = stripTrailingSlashes(rawPublicOrigin);
   const portalHref = publicOrigin ? `${publicOrigin}/` : '/';
 
-  const [tokenValue, setTokenValue] = useState<string>(() => {
-    const stored = normalizeAdminToken(readSessionStorage('agora-admin-token'));
-    return stored || localDevToken || '';
-  });
+  const [tokenValue, setTokenValue] = useState<string>(() => localDevToken || '');
   const [statusBanner, setStatusBanner] = useState<{ text: string; error?: boolean } | null>(null);
   const [presentations, setPresentations] = useState<Presentation[]>([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -97,11 +88,9 @@ export function AdminPage({
     const queryToken = normalizeAdminToken(
       new URLSearchParams(window.location.search).get('token'),
     );
-    const storedToken = normalizeAdminToken(readSessionStorage('agora-admin-token'));
-    const active = queryToken || storedToken || localDevToken || '';
+    const active = queryToken || localDevToken || '';
     if (active) {
       setTokenValue(active);
-      writeSessionStorage('agora-admin-token', active);
     }
   }, [localDevToken]);
 
@@ -148,7 +137,6 @@ export function AdminPage({
   const handleApplyToken = () => {
     const normalized = normalizeAdminToken(tokenValue);
     setTokenValue(normalized);
-    writeSessionStorage('agora-admin-token', normalized);
     showStatus(normalized ? 'Admin token applied to session.' : 'Token cleared.');
     void loadPresentations();
   };
@@ -421,11 +409,7 @@ export function AdminPage({
                     id="admin-token"
                     type="password"
                     value={tokenValue}
-                    onChange={(e) => {
-                      const next = normalizeAdminToken(e.target.value);
-                      setTokenValue(e.target.value);
-                      writeSessionStorage('agora-admin-token', next);
-                    }}
+                    onChange={(e) => setTokenValue(e.target.value)}
                     placeholder="Enter admin token..."
                     autoComplete="off"
                   />
