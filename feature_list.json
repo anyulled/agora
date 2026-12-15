@@ -1,6 +1,6 @@
 {
   "project": "agora",
-  "last_updated": "2026-12-08T18:49:29Z",
+  "last_updated": "2026-12-15T16:05:00Z",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
@@ -23,6 +23,7 @@
       "verification": [
         "vitest run packages/domain/src/__tests__/domain.test.ts",
         "vitest run packages/application/src/__tests__/application.test.ts",
+        "vitest run apps/web/src/__tests__/web-ui.test.tsx",
         "vitest run tests/integration/cloudflare-emulation.test.ts",
         "vitest run tests/integration/worker-api.test.ts"
       ],
@@ -72,6 +73,14 @@
           "target": "Hosted Bizum deck metadata, adjacent poll slide, and ten inline sample votes in rehearsal",
           "timestamp": "2026-12-08T21:22:42+00:00",
           "result": "passed"
+        },
+        {
+          "type": "unit_test",
+          "target": "apps/web/src/__tests__/web-ui.test.tsx",
+          "timestamp": "2026-12-15T16:05:00Z",
+          "result": "passed",
+          "assertions": 21,
+          "details": "Verified Vite + React 19 + Tailwind v4 + shadcn/ui views, adaptive light/dark/system ThemeToggle, Landing demos, Audience Solo/Follow & rating polls, 2D Studio compaction, Projector keyboard shortcuts, and Vite Reveal plugin runtime."
         }
       ],
       "notes": "Revalidates cached presentation metadata when its revision hash changes and validates slide interaction metadata. The landing page uses the Agora logo and app pages advertise the favicon. Includes D1 SQLite persistence, slide_metadata view, deterministic SHA-256 revision hashing, PUT/PATCH CRUD, R2/D1 stale asset invalidation, ZIP deck ingestion, automatic 2D slide parsing, and deck asset serving with RevealAudience plugin injection."

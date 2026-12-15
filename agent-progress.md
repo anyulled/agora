@@ -949,3 +949,10 @@
 ### Interactive landing production release — 2026-12-09T10:18:00Z
 - Pushed feature commit `0395f52` and deployed Worker `c033c224-fe04-4f1a-a37f-41f623f5a7b5` to 100% of production traffic. Baseline and E2E passed.
 - Production Chromium verified voting and changing the sample vote, a reaction tally, posting and upvoting a demo question, refresh reset, and both session-code and full-link paths. Anonymous join returned HTTP 201 and displayed the current slide. The attendee followed a projector advance, and the test session finished with HTTP 200 and status completed.
+
+### Vite + React 19 + Tailwind CSS v4 + shadcn/ui UI Migration — 2026-12-15T16:05:00Z
+- Created `@agora/web` (`apps/web`) with Vite 7, React 19, Tailwind CSS v4, `shadcn/ui` compact primitives, `lucide-react`, and an adaptive `system`/`light`/`dark` `ThemeProvider` + `ThemeToggle` across every view with an anti-FOUC inline bootstrap.
+- Migrated all ~4,080 lines of embedded HTML/CSS/JS string templates (`apps/worker/src/web-shells.ts`, `apps/worker/src/editor-shell.ts`, `apps/worker/src/projector-stage.ts`, and `renderProjectorPageShell` in `apps/worker/src/index.ts`) to modular `.tsx` views (`LandingPage`, `AdminPage`, `DeckStudioPage`, `AudiencePage`, `AudienceNotFoundPage`, `ProjectorStagePage`, `ProjectorDeckPage`, `ProjectorFallbackPage`) rendered via SSR (`renderToString`) and hydrated via `/assets/ui/entry-client.js` (`144 kB` gzip) and `/assets/ui/agora-ui.css` (`7.97 kB` gzip).
+- Extracted `agora-reveal-plugin.js` into typed TypeScript (`apps/web/src/reveal-plugin`) compiled via Vite library mode (`apps/worker/public/assets/agora-reveal-plugin.js`, `5.04 kB` gzip).
+- Upgraded `scripts/local-api.mjs` (`pnpm dev`) to serve real Vite HMR (`vite.middlewares`, `vite.transformIndexHtml`, and `vite-hmr` WebSocket) on the same port alongside live session WebSockets.
+- Added `apps/web/src/__tests__/web-ui.test.tsx` and verified `./init.sh`, Biome, ESLint, `jscpd` duplication (1.5%), TypeScript typecheck, Vite builds, all 16 test files (244 tests), and `pnpm run harness:victory`.

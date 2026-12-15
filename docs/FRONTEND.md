@@ -2,6 +2,17 @@
 
 > Progressive Disclosure document detailing frontend specifications, accessibility, audience modes, and Reveal.js plugin integrations.
 
+## 0. UI Stack & SSR / Vite HMR Delivery (`apps/web`)
+
+All user-facing views (`LandingPage`, `AdminPage`, `DeckStudioPage`, `AudiencePage`, `AudienceNotFoundPage`, `ProjectorStagePage`, `ProjectorDeckPage`, and `ProjectorFallbackPage`) live in `@agora/web` (`apps/web`):
+- **Component System**: React 19 + Tailwind CSS v4 + `shadcn/ui` primitives + `lucide-react` icons with a compact, high-density interface.
+- **Universal Adaptive Theme**: `ThemeProvider` and `ThemeToggle` support `system` (`prefers-color-scheme`), `light`, and `dark` modes across all surfaces, persisted in `localStorage` (`agora-theme`) with an anti-FOUC inline `<head>` bootstrap.
+- **Edge SSR + Client Hydration**: `apps/worker` renders initial HTML via `renderAgoraPageHtml` (`react-dom/server`) and hydrates via `/assets/ui/entry-client.js` + `/assets/ui/agora-ui.css` served from Cloudflare Workers Static Assets (`apps/worker/public/assets/ui`).
+- **Vite HMR Local Development**: `pnpm dev` (`scripts/local-api.mjs`) runs Vite middleware and `vite-hmr` WebSockets on the same origin/port as the local D1/R2/Durable Object emulator.
+- **Typed Reveal Runtime Bundle**: `apps/web/src/reveal-plugin` compiles via `vite.plugin.config.ts` into `apps/worker/public/assets/agora-reveal-plugin.js` with zero embedded string templates.
+
+---
+
 ## 1. Accessibility (WCAG 2.2 AA)
 
 Agora interfaces must be accessible to all attendees and presenters according to WCAG 2.2 AA standards:
