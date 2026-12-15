@@ -14,7 +14,9 @@
       ".wrangler",
       "coverage",
       "playwright-report",
-      "test-results"
+      "test-results",
+      "apps/worker/public/assets/ui",
+      "apps/worker/public/assets/agora-reveal-plugin.js"
     ]
   },
   "formatter": {

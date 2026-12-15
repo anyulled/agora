@@ -11,8 +11,11 @@
     "**/.git/**",
     "**/__tests__/**",
     "**/*.test.ts",
+    "**/*.test.tsx",
     "**/*.d.ts",
-    "**/*.d.mts"
+    "**/*.d.mts",
+    "**/public/assets/ui/**",
+    "**/public/assets/agora-reveal-plugin.js"
   ],
   "reporters": ["ai"]
 }

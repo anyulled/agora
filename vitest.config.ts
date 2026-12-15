@@ -9,10 +9,11 @@ export default defineConfig({
       '@agora/application': resolve(__dirname, 'packages/application/src/index.ts'),
       '@agora/reveal-plugin': resolve(__dirname, 'packages/reveal-plugin/src/index.ts'),
       '@agora/slide-export': resolve(__dirname, 'packages/slide-export/src/index.ts'),
+      '@agora/web': resolve(__dirname, 'apps/web/src/index.ts'),
     },
   },
   test: {
     environment: 'node',
-    include: ['packages/**/*.test.ts', 'apps/**/*.test.ts', 'tests/**/*.test.ts'],
+    include: ['packages/**/*.test.{ts,tsx}', 'apps/**/*.test.{ts,tsx}', 'tests/**/*.test.{ts,tsx}'],
   },
 });

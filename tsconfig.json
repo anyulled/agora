@@ -7,13 +7,16 @@
       "@agora/domain": ["./packages/domain/src/index.ts"],
       "@agora/application": ["./packages/application/src/index.ts"],
       "@agora/reveal-plugin": ["./packages/reveal-plugin/src/index.ts"],
-      "@agora/slide-export": ["./packages/slide-export/src/index.ts"]
+      "@agora/slide-export": ["./packages/slide-export/src/index.ts"],
+      "@agora/web": ["./apps/web/src/index.ts"],
+      "@agora/web/*": ["./apps/web/src/*"]
     }
   },
   "include": [
     "packages/*/src/**/*.ts",
     "apps/*/src/**/*.ts",
     "apps/*/src/**/*.tsx",
-    "tests/**/*.ts"
+    "tests/**/*.ts",
+    "tests/**/*.tsx"
   ]
 }

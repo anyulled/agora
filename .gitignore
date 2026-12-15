@@ -15,5 +15,8 @@ test-results/
 .agent/
 .agents/
 .vscode/
+apps/worker/public/assets/ui/
+apps/worker/public/assets/agora-reveal-plugin.js
+
 
 
