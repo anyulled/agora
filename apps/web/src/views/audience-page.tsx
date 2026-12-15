@@ -473,7 +473,7 @@ export function AudiencePage({ sessionId }: { sessionId: string }) {
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   {canDownloadPng && activeSlide ? (
                     <a
-                      href={`/api/v1/sessions/${encodeURIComponent(sessionId)}/slides/${encodeURIComponent(activeSlide.id)}/image`}
+                      href={`/api/v1/sessions/${encodeURIComponent(sessionId)}/slides/${encodeURIComponent(activeSlide.id)}/download`}
                       download={`${activeSlide.id}.png`}
                       className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'flex-1')}
                     >
@@ -541,7 +541,8 @@ export function AudiencePage({ sessionId }: { sessionId: string }) {
                   const isRevealed = poll.resultsRevealed;
                   const voted = Boolean(votedPolls[poll.pollId]);
                   const isRating = poll.type === 'rating';
-                  const isMultiple = poll.type === 'multiple-choice';
+                  const isMultiple =
+                    poll.type === 'multiple-choice' || (poll.type as string) === 'multiple';
                   const selectedMulti = multiSelections[poll.pollId] ?? [];
 
                   const showVotingControls =

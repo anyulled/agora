@@ -55,6 +55,15 @@ function capitalize(str: string): string {
   return str ? `${str[0]!.toUpperCase()}${str.slice(1)}` : '';
 }
 
+function escapeHtmlAttr(str: string): string {
+  return str
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 export function DeckStudioPage({
   presentation,
   themes,
@@ -84,6 +93,9 @@ export function DeckStudioPage({
   }));
   const [uploadedImages, setUploadedImages] = useState<UploadedDeckImage[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [deckLoaded, setDeckLoaded] = useState(false);
+  const [promptDraft, setPromptDraft] = useState('');
+  const [optionsDraft, setOptionsDraft] = useState('');
   const [saveStatus, setSaveStatus] = useState<{ text: string; kind: '' | 'ok' | 'error' }>({
     text: 'Ready',
     kind: '',
@@ -97,6 +109,8 @@ export function DeckStudioPage({
   tokenRef.current = adminToken;
   const docRef = useRef(doc);
   docRef.current = doc;
+  const deckLoadedRef = useRef(deckLoaded);
+  deckLoadedRef.current = deckLoaded;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -130,6 +144,7 @@ export function DeckStudioPage({
   );
 
   const loadEditorState = useCallback(async () => {
+    setDeckLoaded(false);
     setSaveStatus({ text: 'Loading deck...', kind: '' });
     try {
       const res = await editorApi<{ document: DeckDocument; images?: UploadedDeckImage[] }>(
@@ -139,8 +154,10 @@ export function DeckStudioPage({
       setDoc({ ...res.document, slides: compacted.slides });
       setUploadedImages(res.images ?? []);
       setSelectedIndex(0);
+      setDeckLoaded(true);
       setSaveStatus({ text: 'Loaded', kind: 'ok' });
     } catch (err) {
+      setDeckLoaded(false);
       setSaveStatus({
         text: err instanceof Error ? err.message : 'Failed to load deck',
         kind: 'error',
@@ -191,6 +208,10 @@ export function DeckStudioPage({
   }, []);
 
   const saveDeck = useCallback(async (): Promise<boolean> => {
+    if (!deckLoadedRef.current) {
+      setSaveStatus({ text: 'Load the deck before saving.', kind: 'error' });
+      return false;
+    }
     setSaveStatus({ text: 'Saving...', kind: '' });
     try {
       const res = await editorApi<{ document: DeckDocument; presentation?: Presentation }>(
@@ -399,6 +420,8 @@ export function DeckStudioPage({
   };
 
   const handleImageUpload = async (file: File) => {
+    const targetSlideId = currentSlide?.id;
+    const targetIndex = selectedIndex;
     setSaveStatus({ text: 'Uploading image...', kind: '' });
     try {
       const fd = new FormData();
@@ -411,11 +434,30 @@ export function DeckStudioPage({
         },
       );
       setUploadedImages((prev) => [...prev, uploaded]);
-      const isMd = !currentSlide || currentSlide.format === 'markdown';
-      const snippet = isMd
-        ? `\n![${file.name}](${uploaded.relativePath})\n`
-        : `\n<img src="${uploaded.relativePath}" alt="${file.name}" />\n`;
-      insertSnippet(snippet);
+      setDoc((prev) => {
+        const idx = targetSlideId
+          ? prev.slides.findIndex((s) => s.id === targetSlideId)
+          : targetIndex;
+        const resolvedIdx = idx >= 0 ? idx : targetIndex;
+        const targetSlide = prev.slides[resolvedIdx];
+        if (!targetSlide) return prev;
+        const isMd = targetSlide.format === 'markdown';
+        const snippet = isMd
+          ? `\n![${file.name}](${uploaded.relativePath})\n`
+          : `\n<img src="${uploaded.relativePath}" alt="${escapeHtmlAttr(file.name)}" />\n`;
+        const el = contentAreaRef.current;
+        const isStillFocused = targetSlide.id === docRef.current.slides[selectedIndex]?.id;
+        const curText = targetSlide.content ?? '';
+        const start = isStillFocused && el ? (el.selectionStart ?? curText.length) : curText.length;
+        const end = isStillFocused && el ? (el.selectionEnd ?? curText.length) : curText.length;
+        const nextContent = `${curText.slice(0, start)}${snippet}${curText.slice(end)}`;
+        return {
+          ...prev,
+          slides: prev.slides.map((s, i) =>
+            i === resolvedIdx ? { ...s, content: nextContent } : s,
+          ),
+        };
+      });
       setSaveStatus({ text: `Uploaded ${uploaded.filename}`, kind: 'ok' });
     } catch (err) {
       setSaveStatus({
@@ -455,6 +497,12 @@ export function DeckStudioPage({
       : (currentInteraction?.question ?? '');
   const interactionOptionsValue =
     currentInteraction?.kind === 'poll' ? currentInteraction.options.join('\n') : '';
+
+  useEffect(() => {
+    setPromptDraft(interactionPromptValue);
+    setOptionsDraft(interactionOptionsValue);
+  }, [interactionPromptValue, interactionOptionsValue]);
+
   const ratingScale =
     currentInteraction?.kind === 'rating'
       ? currentInteraction.ratingScale
@@ -471,12 +519,16 @@ export function DeckStudioPage({
       maxLabel?: string;
     },
   ) => {
-    const prompt = (overrides?.prompt ?? interactionPromptValue).trim();
+    const rawPrompt = overrides?.prompt ?? promptDraft;
     const rawOptionsText =
       overrides?.optionsText ??
-      (choice === 'binary' && !interactionOptionsValue.trim()
-        ? 'Yes\nNo'
-        : interactionOptionsValue);
+      (choice === 'binary' && !optionsDraft.trim() ? 'Yes\nNo' : optionsDraft);
+    if (overrides?.prompt !== undefined) setPromptDraft(rawPrompt);
+    if (overrides?.optionsText !== undefined || (choice === 'binary' && !optionsDraft.trim())) {
+      setOptionsDraft(rawOptionsText);
+    }
+
+    const prompt = rawPrompt.trim();
     const parsedOptions = rawOptionsText
       .split('\n')
       .map((item) => item.trim())
@@ -617,7 +669,13 @@ export function DeckStudioPage({
             {saveStatus.text}
           </span>
           <ThemeToggle />
-          <Button type="button" id="btn-save-deck" size="sm" onClick={() => void saveDeck()}>
+          <Button
+            type="button"
+            id="btn-save-deck"
+            size="sm"
+            disabled={!deckLoaded}
+            onClick={() => void saveDeck()}
+          >
             <Save className="h-3.5 w-3.5" aria-hidden="true" />
             Save Deck
           </Button>
@@ -636,6 +694,7 @@ export function DeckStudioPage({
             id="btn-launch-session"
             variant="success"
             size="sm"
+            disabled={!deckLoaded}
             onClick={() => void handleLaunchSession()}
           >
             <Play className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1052,7 +1111,7 @@ export function DeckStudioPage({
                 <Input
                   id="interaction-prompt"
                   maxLength={280}
-                  value={interactionPromptValue}
+                  value={promptDraft}
                   onChange={(e) => applyInteraction(interactionChoice, { prompt: e.target.value })}
                 />
               </div>
@@ -1065,7 +1124,7 @@ export function DeckStudioPage({
                   id="interaction-options"
                   rows={3}
                   aria-describedby="interaction-options-help"
-                  value={interactionOptionsValue}
+                  value={optionsDraft}
                   onChange={(e) =>
                     applyInteraction(interactionChoice, { optionsText: e.target.value })
                   }

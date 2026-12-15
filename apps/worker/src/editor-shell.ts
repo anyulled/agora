@@ -1,5 +1,6 @@
 import { type Presentation, REVEAL_THEMES, REVEAL_TRANSITIONS } from '@agora/contracts';
-import { renderAgoraPageHtml, stripTrailingSlashes } from '@agora/web';
+import { stripTrailingSlashes } from '@agora/web';
+import { renderAgoraDocument } from './web-shells';
 
 export interface DeckEditorPageShellOptions {
   localDevToken?: string;
@@ -12,7 +13,7 @@ export function renderDeckEditorPageShell(
   presentation: Presentation,
   options?: DeckEditorPageShellOptions,
 ): string {
-  return renderAgoraPageHtml(
+  return renderAgoraDocument(
     {
       page: 'editor',
       presentation,
@@ -22,6 +23,6 @@ export function renderDeckEditorPageShell(
       accessEmail: options?.accessEmail?.trim() ?? '',
       publicOrigin: stripTrailingSlashes(options?.publicOrigin),
     },
-    options?.devClientEntry ? { devClientEntry: options.devClientEntry } : undefined,
+    options?.devClientEntry,
   );
 }

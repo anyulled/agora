@@ -1,5 +1,5 @@
 import type { Presentation, PresentationSession } from '@agora/contracts';
-import { renderAgoraPageHtml } from '@agora/web';
+import { renderAgoraDocument } from './web-shells';
 
 export function renderProjectorStage(
   session: PresentationSession,
@@ -8,8 +8,8 @@ export function renderProjectorStage(
   hasDeck: boolean,
   devClientEntry?: string,
 ): string {
-  return renderAgoraPageHtml(
+  return renderAgoraDocument(
     { page: 'projector-stage', session, presentation, token, hasDeck },
-    devClientEntry ? { devClientEntry } : undefined,
+    devClientEntry,
   );
 }

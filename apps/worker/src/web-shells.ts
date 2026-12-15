@@ -1,6 +1,5 @@
 import type { Presentation, PresentationSession } from '@agora/contracts';
 import {
-  type RenderDocumentOptions,
   escapeHtml,
   renderAgoraPageHtml,
   serializeAgoraRevealRuntimeJs,
@@ -18,16 +17,24 @@ export interface AdminPageShellOptions {
   devClientEntry?: string;
 }
 
-function docOpts(devClientEntry?: string): RenderDocumentOptions | undefined {
-  return devClientEntry ? { devClientEntry } : undefined;
+export function renderAgoraDocument(
+  bootstrap: Parameters<typeof renderAgoraPageHtml>[0],
+  devClientEntry?: string,
+): string {
+  const devRender = devClientEntry
+    ? (globalThis as { __AGORA_DEV_RENDER_HTML__?: typeof renderAgoraPageHtml })
+        .__AGORA_DEV_RENDER_HTML__
+    : undefined;
+  const renderer = devRender ?? renderAgoraPageHtml;
+  return renderer(bootstrap, devClientEntry ? { devClientEntry } : undefined);
 }
 
 export function renderLandingPageShell(adminLoginHref: string, devClientEntry?: string): string {
-  return renderAgoraPageHtml({ page: 'landing', adminLoginHref }, docOpts(devClientEntry));
+  return renderAgoraDocument({ page: 'landing', adminLoginHref }, devClientEntry);
 }
 
 export function renderAdminPageShell(options?: AdminPageShellOptions): string {
-  return renderAgoraPageHtml(
+  return renderAgoraDocument(
     {
       page: 'admin',
       localDevToken: options?.localDevToken ?? '',
@@ -35,16 +42,16 @@ export function renderAdminPageShell(options?: AdminPageShellOptions): string {
       accessLogoutUrl: options?.accessLogoutUrl?.trim() ?? '',
       publicOrigin: stripTrailingSlashes(options?.publicOrigin),
     },
-    docOpts(options?.devClientEntry),
+    options?.devClientEntry,
   );
 }
 
 export function renderAudienceSessionNotFoundPage(devClientEntry?: string): string {
-  return renderAgoraPageHtml({ page: 'audience-not-found' }, docOpts(devClientEntry));
+  return renderAgoraDocument({ page: 'audience-not-found' }, devClientEntry);
 }
 
 export function renderAudiencePageShell(sessionId: string, devClientEntry?: string): string {
-  return renderAgoraPageHtml({ page: 'audience', sessionId }, docOpts(devClientEntry));
+  return renderAgoraDocument({ page: 'audience', sessionId }, devClientEntry);
 }
 
 export function renderAgoraRevealPluginJs(): string {
@@ -71,15 +78,12 @@ export function renderProjectorDeckPageShell(
   presentation: Presentation,
   devClientEntry?: string,
 ): string {
-  return renderAgoraPageHtml(
-    { page: 'projector-deck', session, presentation },
-    docOpts(devClientEntry),
-  );
+  return renderAgoraDocument({ page: 'projector-deck', session, presentation }, devClientEntry);
 }
 
 export function renderProjectorFallbackPageShell(
   sessionId: string,
   devClientEntry?: string,
 ): string {
-  return renderAgoraPageHtml({ page: 'projector-fallback', sessionId }, docOpts(devClientEntry));
+  return renderAgoraDocument({ page: 'projector-fallback', sessionId }, devClientEntry);
 }

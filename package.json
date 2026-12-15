@@ -28,7 +28,7 @@
     "cf:emulate": "node infrastructure/cloudflare/local-emulate-check.mjs",
     "cf:provision": "node infrastructure/cloudflare/provision.mjs",
     "cf:migrate": "wrangler d1 migrations apply DB --remote --cwd infrastructure/cloudflare",
-    "cf:deploy": "wrangler deploy --cwd infrastructure/cloudflare",
+    "cf:deploy": "pnpm --filter @agora/web build && wrangler deploy --cwd infrastructure/cloudflare",
     "harness:validate": "node harness/validate-harness.mjs",
     "harness:arch": "node harness/verify-architecture.mjs",
     "harness:sdlc": "node harness/verify-sdlc-issue.mjs",
