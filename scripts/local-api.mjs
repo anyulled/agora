@@ -137,6 +137,10 @@ server.on('request', async (incoming, outgoing) => {
       headers: incoming.headers,
       ...(body.length ? { body, duplex: 'half' } : {}),
     });
+    if (incoming.method === 'GET') {
+      const ssrEntry = await vite.ssrLoadModule(path.resolve('apps/web/src/entry-server.tsx'));
+      globalThis.__AGORA_DEV_RENDER_HTML__ = ssrEntry.renderAgoraPageHtml;
+    }
     const response = await app.fetch(request, env);
     const contentType = response.headers.get('content-type') || '';
     const shouldTransformHtml =
@@ -164,13 +168,13 @@ server.on('request', async (incoming, outgoing) => {
 });
 
 server.on('upgrade', async (incoming, socket, head) => {
-  const wsProto = String(incoming.headers['sec-websocket-protocol'] || '');
-  if (wsProto.includes('vite-hmr')) {
-    return;
-  }
   const requestUrl = resolveLocalRequestUrl(incoming.url);
   if (!requestUrl) {
     rejectUpgrade(socket, 400);
+    return;
+  }
+  const wsProto = String(incoming.headers['sec-websocket-protocol'] || '').trim();
+  if (wsProto === 'vite-hmr' && requestUrl.pathname === '/') {
     return;
   }
   const origin = incoming.headers.origin;
