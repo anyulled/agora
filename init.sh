@@ -46,10 +46,11 @@ if git rev-parse --verify HEAD >/dev/null 2>&1; then
 fi
 node infrastructure/cloudflare/local-emulate-check.mjs
 
-# 4. Strict Typecheck & ESLint
-echo "--> [4/6] Running ESLint & TypeScript typecheck..."
+# 4. Strict Typecheck, ESLint & Production Bundle Build
+echo "--> [4/6] Running ESLint, TypeScript typecheck & Vite build..."
 pnpm run lint:eslint
 pnpm run typecheck
+pnpm run build
 
 # 5. Automated Test Suite
 echo "--> [5/6] Running automated test suite..."

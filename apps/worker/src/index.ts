@@ -72,6 +72,7 @@ import {
   renderAudienceSessionNotFoundPage,
   renderLandingPageShell,
   renderProjectorDeckPageShell,
+  renderProjectorFallbackPageShell,
 } from './web-shells';
 import {
   getMimeType,
@@ -96,6 +97,7 @@ export interface WorkerEnv {
   ADMIN_ORIGIN?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
+  VITE_DEV_CLIENT_ENTRY?: string;
   DB?: LocalD1Database | Record<string, unknown>;
   ASSETS_BUCKET?: LocalR2Bucket | Record<string, unknown>;
   SESSION_COORDINATOR?: LocalDurableObjectNamespace | SessionNamespace;
@@ -675,137 +677,8 @@ function renderProjectorPageFragment(payload: ProjectorPagePayload): string {
 <script id="agora-page-state" type="application/json">${serializeInlineJson(payload)}</script>`;
 }
 
-function renderProjectorPageShell(sessionId: string): string {
-  const safeSessionId = serializeInlineJson(sessionId);
-  return `<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Agora Projector View</title>
-    <style>
-      :root {
-        color-scheme: dark;
-        --color-bg: #05070d;
-        --color-surface: #0f172a;
-        --color-border: #1e293b;
-        --color-text: #f8fafc;
-        --color-muted: #94a3b8;
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        background: radial-gradient(circle at top, #111827 0%, #05070d 62%);
-        color: var(--color-text);
-        display: grid;
-        place-items: center;
-      }
-      main {
-        width: min(1200px, calc(100vw - 2rem));
-        min-height: calc(100vh - 2rem);
-        margin: 1rem;
-        padding: 2rem;
-        border-radius: 24px;
-        background: rgba(15, 23, 42, 0.94);
-        border: 1px solid rgba(30, 41, 59, 0.9);
-        display: grid;
-        place-items: center;
-      }
-      .projector-display,
-      .projector-qa-slide,
-      .projector-slide-content {
-        width: 100%;
-      }
-      .projector-slide-content {
-        min-height: 70vh;
-        display: grid;
-        place-items: center;
-        text-align: center;
-      }
-      .projector-slide-content h1,
-      .projector-qa-slide h2 {
-        font-size: clamp(2.4rem, 6vw, 5rem);
-        line-height: 1.05;
-        margin: 0 0 1.5rem;
-      }
-      .projector-questions-list {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-        display: grid;
-        gap: 1rem;
-      }
-      .projector-question-item {
-        display: grid;
-        grid-template-columns: 120px 1fr;
-        gap: 1rem;
-        align-items: center;
-        padding: 1rem 1.25rem;
-        border-radius: 16px;
-        border: 1px solid rgba(30, 41, 59, 0.9);
-        background: rgba(5, 7, 13, 0.56);
-      }
-      .q-votes {
-        font-size: 1.4rem;
-        color: #93c5fd;
-      }
-      .q-text {
-        font-size: clamp(1.2rem, 2.4vw, 2rem);
-      }
-    </style>
-  </head>
-  <body>
-    <main>
-      <div id="page-root" aria-live="polite"></div>
-    </main>
-    <script>
-      const sessionId = ${safeSessionId};
-      const root = document.getElementById('page-root');
-      let ws = null;
-      let retryAttempt = 0;
-
-      function getFragmentUrl() {
-        const next = new URL(window.location.href);
-        next.searchParams.set('fragment', '1');
-        return next.toString();
-      }
-
-      async function refreshPage() {
-        const response = await fetch(getFragmentUrl());
-        if (!response.ok) {
-          throw new Error('Failed to refresh projector view: ' + response.status + ' ' + response.statusText);
-        }
-        root.innerHTML = await response.text();
-      }
-
-      function connectWebSocket() {
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const socketUrl = protocol + '//' + window.location.host + '/api/v1/sessions/' + encodeURIComponent(sessionId) + '/ws';
-        ws = new WebSocket(socketUrl);
-        ws.addEventListener('open', () => {
-          retryAttempt = 0;
-        });
-        ws.addEventListener('message', () => {
-          void refreshPage().catch(() => undefined);
-        });
-        ws.addEventListener('close', () => {
-          const delay = Math.min(1000 * 2 ** retryAttempt, 10000);
-          retryAttempt += 1;
-          window.setTimeout(connectWebSocket, delay);
-        });
-      }
-
-      void refreshPage().catch(() => undefined);
-      connectWebSocket();
-      window.setInterval(() => {
-        void refreshPage().catch(() => undefined);
-      }, 5000);
-      window.addEventListener('beforeunload', () => ws?.close());
-    </script>
-  </body>
-</html>`;
+function renderProjectorPageShell(sessionId: string, devClientEntry?: string): string {
+  return renderProjectorFallbackPageShell(sessionId, devClientEntry);
 }
 
 function ensurePollSchema(doState: SessionState): void {
@@ -2145,22 +2018,25 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
         return htmlResponse(renderProjectorPageFragment(payload));
       }
 
+      const devEntry = env?.VITE_DEV_CLIENT_ENTRY;
       const hasDeck = await hasUploadedDeck(env, store, presentation.id, presentation.revision);
       const token = url.searchParams.get('token');
       if (token) {
         if (token !== store.presenterTokens.get(sessionId)) {
           return errorResponse('Unauthorized: Presenter authentication required', 403);
         }
-        const response = htmlResponse(renderProjectorStage(session, presentation, token, hasDeck));
+        const response = htmlResponse(
+          renderProjectorStage(session, presentation, token, hasDeck, devEntry),
+        );
         response.headers.set('Cache-Control', 'no-store');
         response.headers.set('Referrer-Policy', 'no-referrer');
         return response;
       }
       if (hasDeck) {
-        return htmlResponse(renderProjectorDeckPageShell(session, presentation));
+        return htmlResponse(renderProjectorDeckPageShell(session, presentation, devEntry));
       }
 
-      return htmlResponse(renderProjectorPageShell(sessionId));
+      return htmlResponse(renderProjectorPageShell(sessionId, devEntry));
     }
 
     // GET / - Unified landing & audience join page
@@ -2171,7 +2047,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
         : local
           ? '/admin'
           : 'https://admin.agora-room.dev/admin';
-      return htmlResponse(renderLandingPageShell(loginHref));
+      return htmlResponse(renderLandingPageShell(loginHref, env?.VITE_DEV_CLIENT_ENTRY));
     }
 
     // GET /admin - Admin presentation management dashboard
@@ -2187,6 +2063,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
             accessEmail: adminAuth.email,
             accessLogoutUrl: `https://${teamDomain}/cdn-cgi/access/logout`,
             publicOrigin: publicOrigin || undefined,
+            devClientEntry: env?.VITE_DEV_CLIENT_ENTRY,
           }),
         );
       }
@@ -2198,6 +2075,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
         renderAdminPageShell({
           localDevToken: isLocalDevHost ? adminSecret : undefined,
           publicOrigin: publicOrigin || undefined,
+          devClientEntry: env?.VITE_DEV_CLIENT_ENTRY,
         }),
       );
     }
@@ -2228,6 +2106,7 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
           accessEmail,
           localDevToken: isLocalDevHost ? adminSecret : undefined,
           publicOrigin: publicOrigin || undefined,
+          devClientEntry: env?.VITE_DEV_CLIENT_ENTRY,
         }),
       );
     }
@@ -2238,9 +2117,9 @@ export function createAgoraWorkerApp(options?: AgoraWorkerAppOptions, live?: Liv
       const sessionId = audiencePageMatch[1]!;
       const session = await hydrateSessionFromDO(env, sessionId);
       if (!session) {
-        return htmlResponse(renderAudienceSessionNotFoundPage(), 404);
+        return htmlResponse(renderAudienceSessionNotFoundPage(env?.VITE_DEV_CLIENT_ENTRY), 404);
       }
-      return htmlResponse(renderAudiencePageShell(sessionId));
+      return htmlResponse(renderAudiencePageShell(sessionId, env?.VITE_DEV_CLIENT_ENTRY));
     }
 
     // GET /assets/agora-reveal-plugin.js - RevealAudience browser runtime

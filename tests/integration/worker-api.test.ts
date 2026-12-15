@@ -728,8 +728,8 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(adminHtml).toContain('Upload Reveal.js Deck');
     expect(adminHtml).toContain('Import / Sync from GitHub');
     expect(adminHtml).not.toContain('id="create-pres-form"');
-    expect(adminHtml).toContain('getActiveAdminToken');
-    expect(adminHtml).toContain('scrollIntoView');
+    expect(adminHtml).toContain('window.__AGORA_BOOTSTRAP__');
+    expect(adminHtml).toContain('/assets/ui/entry-client.js');
     expect(adminHtml).toContain('id="presentations-list"');
 
     // 3. GET /audience/:sessionId - Mobile audience companion
@@ -3053,18 +3053,17 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(html).toContain('Agora Projector View');
     expect(html).toContain('id="projector-deck-frame"');
     expect(html).toContain(
-      `src="/deck/${encodeURIComponent(presentationId)}/index.html?sessionId=${encodeURIComponent(sessionId)}&role=projection"`,
+      `src="/deck/${encodeURIComponent(presentationId)}/index.html?sessionId=${encodeURIComponent(sessionId)}&amp;role=projection"`,
     );
 
     // Verify non-intrusive floating HUD with join QR, join URL, and attendee count
     expect(html).toContain('id="projector-hud"');
-    expect(html).toContain('class="hud-qr"');
+    expect(html).toContain('hud-qr');
     expect(html).toContain(`/audience/${sessionId}`);
     expect(html).toContain('id="attendee-count"');
 
-    // Verify floating emoji reaction stream
+    // Verify floating emoji reaction stream container
     expect(html).toContain('id="reaction-stream"');
-    expect(html).toContain('floating-reaction');
 
     // Verify real-time poll overlay modal with bar chart container and close button
     expect(html).toContain('id="poll-overlay"');
@@ -3073,11 +3072,9 @@ describe('Worker HTTP API Integration Tests', () => {
     expect(html).toContain('id="poll-modal-options"');
     expect(html).toContain('id="btn-close-poll"');
 
-    // Verify offline fallback and keyboard navigation forwarding
-    expect(html).toContain('ArrowRight');
-    expect(html).toContain('ArrowLeft');
-    expect(html).toContain('reveal.next()');
-    expect(html).toContain('reveal.prev()');
+    // Verify Vite React client bundle and typed projector-deck bootstrap
+    expect(html).toContain('"page":"projector-deck"');
+    expect(html).toContain('/assets/ui/entry-client.js');
 
     const stage = await app.fetch(
       new Request(
@@ -3088,15 +3085,9 @@ describe('Worker HTTP API Integration Tests', () => {
     const stageHtml = await stage.text();
     expect(stageHtml).toContain('id="projector-deck-frame"');
     expect(stageHtml).toContain('role=stage');
-    expect(stageHtml).toContain('class="join-qr"');
+    expect(stageHtml).toContain('join-qr');
     expect(stageHtml).not.toContain('id="poll-overlay"');
     expect(stageHtml).not.toContain('id="wordcloud-overlay"');
-
-    // Verify WebSocket connection with retry
-    expect(html).toContain('/ws?role=projection');
-    expect(html).toContain('slide.changed');
-    expect(html).toContain('reaction.added');
-    expect(html).toContain('poll.results');
 
     // 4. Verify fragment endpoint continues to work without leak of private controls
     const fragmentRes = await app.fetch(
@@ -3534,7 +3525,8 @@ describe('Worker HTTP API Integration Tests', () => {
       await app.fetch(new Request(`https://api.agora.test/audience/${session.id}`))
     ).text();
     expect(audHtml).toContain('wordcloud-section');
-    expect(audHtml).toContain('rating-scale-row');
+    expect(audHtml).toContain('polls-section');
+    expect(audHtml).toContain('/assets/ui/agora-ui.css');
 
     const presHtml = await (
       await app.fetch(
@@ -3948,9 +3940,9 @@ describe('Worker HTTP API Integration Tests', () => {
     const audHtml = await app
       .fetch(new Request(`https://api.agora.test/audience/${sess.id}`))
       .then((r) => r.text());
-    expect(audHtml).toContain('renderWordClouds(data.activeWordClouds || [], revealedIds, slides)');
-    expect(audHtml).toContain("localStorage.getItem('agora-attendee-name')");
-    expect(audHtml).toContain("sessionStorage.getItem('agora-participant-token-' + sessionId)");
+    expect(audHtml).toContain('"page":"audience"');
+    expect(audHtml).toContain(`"sessionId":"${sess.id}"`);
+    expect(audHtml).toContain("localStorage.getItem('agora-theme')");
     const audScriptStart = audHtml.indexOf('<script>');
     const audScriptEnd = audHtml.indexOf('</script>', audScriptStart + 8);
     expect(() => new vm.Script(audHtml.slice(audScriptStart + 8, audScriptEnd))).not.toThrow();
@@ -3959,7 +3951,7 @@ describe('Worker HTTP API Integration Tests', () => {
     const prodAdminHtml = await app
       .fetch(new Request('https://api.agora.test/admin'))
       .then((r) => r.text());
-    expect(prodAdminHtml).toContain('const localDevToken = "";');
+    expect(prodAdminHtml).toContain('"localDevToken":""');
     const prodAdminStart = prodAdminHtml.indexOf('<script>');
     const prodAdminEnd = prodAdminHtml.indexOf('</script>', prodAdminStart + 8);
     expect(
@@ -3971,8 +3963,8 @@ describe('Worker HTTP API Integration Tests', () => {
     const devAdminHtml = await devApp
       .fetch(new Request('http://127.0.0.1:8787/admin'))
       .then((r) => r.text());
-    expect(devAdminHtml).toContain('const localDevToken = "agora-admin-secret-token";');
-    expect(devAdminHtml).toContain('normalizeAdminToken');
+    expect(devAdminHtml).toContain('"localDevToken":"agora-admin-secret-token"');
+    expect(devAdminHtml).toContain('/assets/ui/entry-client.js');
   });
 
   it('enforces Cloudflare Access RS256 JWT verification and split-subdomain routing for admin.agora-room.dev', async () => {
@@ -4112,7 +4104,7 @@ describe('Worker HTTP API Integration Tests', () => {
     const authedAdminHtml = await authedAdminRes.text();
     expect(authedAdminHtml).toContain('Signed in via Cloudflare Access as');
     expect(authedAdminHtml).toContain('anyulled@gmail.com');
-    expect(authedAdminHtml).toContain('const publicOrigin = "https://agora-room.dev";');
+    expect(authedAdminHtml).toContain('"publicOrigin":"https://agora-room.dev"');
 
     const createdPres = await accessApp
       .fetch(
