@@ -364,15 +364,9 @@ export function installAgoraRevealRuntime(globalObj: RevealWindowLike): void {
           .catch(() => {});
       }
 
-      const wsEndpoint = new URL(
-        `/api/v1/sessions/${encodeURIComponent(safeSessionId)}/ws`,
-        window.location.href,
-      );
-      wsEndpoint.protocol = wsEndpoint.protocol === 'https:' ? 'wss:' : 'ws:';
-      wsEndpoint.search = '';
-      wsEndpoint.hash = '';
-      if (token) wsEndpoint.searchParams.set('token', token);
-      const wsUrl = wsEndpoint.toString();
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const tokenQuery = token ? `?token=${encodeURIComponent(token)}` : '';
+      const wsUrl = `${proto}//${window.location.host}/api/v1/sessions/${encodeURIComponent(safeSessionId)}/ws${tokenQuery}`;
 
       let ws: WebSocket | null = null;
 
