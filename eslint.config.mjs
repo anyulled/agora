@@ -12,6 +12,8 @@ export default tseslint.config(
       '.git/**',
       '.agents/skills/**',
       'harness/maker_checker_graph.py',
+      'apps/worker/public/assets/ui/**',
+      'apps/worker/public/assets/agora-reveal-plugin.js',
     ],
   },
   eslint.configs.recommended,
@@ -27,7 +29,7 @@ export default tseslint.config(
         ...globals.es2022,
       },
     },
-    files: ['**/*.{ts,mts,mjs,js}'],
+    files: ['**/*.{ts,tsx,mts,mjs,js}'],
     rules: {
       'no-var': 'error',
       'prefer-const': 'error',
