@@ -233,10 +233,11 @@ classDiagram
 ```
 /Users/alrs/Documents/agora/
 ├── apps/
-│   ├── admin/             # Admin Dashboard SPA
-│   ├── audience/          # Mobile Audience Companion PWA
-│   ├── presenter/         # Speaker Deck + RevealAudience Plugin
-│   └── worker/            # Cloudflare Worker API Gateway & Durable Objects
+│   ├── admin/             # Headless Admin domain/view controllers
+│   ├── audience/          # Headless Audience companion controllers
+│   ├── presenter/         # Headless Speaker Deck + Projector controllers
+│   ├── web/               # Vite + React 19 + Tailwind v4 + shadcn/ui SSR & hydrated UI + Reveal runtime bundle
+│   └── worker/            # Cloudflare Worker API Gateway, SSR router & Durable Objects
 ├── packages/
 │   ├── application/       # Pure use-case orchestration
 │   ├── contracts/         # Shared DTOs and RealtimeEvent envelopes

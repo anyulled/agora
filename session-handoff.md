@@ -2,26 +2,28 @@
 
 ## Verified Now
 
-- Production serves the interactive landing page from Worker version `c033c224-fe04-4f1a-a37f-41f623f5a7b5` at 100% rollout. The demo, anonymous live join, and synchronized slide update passed in Chromium. The verification session was completed.
-
-- The landing demo works at 1440 px and 375 px without horizontal overflow. Verified keyboard voting, changing and repeating a vote, reactions, whitespace validation, literal text question posting, and upvote toggles.
-- Refresh restores the sample results. An audience join URL still redirects to its session page.
-- The canonical startup baseline passed after the repository excluded locally installed skills from ESLint. The feature suite passed all 240 tests.
+- All ~4,080 lines of inline HTML/CSS/JS template strings in `apps/worker/src/` have been replaced by `@agora/web` (`apps/web`) built on Vite 7, React 19, Tailwind CSS v4, and compact `shadcn/ui` components.
+- Adaptive `system` / `light` / `dark` theming with manual `ThemeToggle` and anti-FOUC `<head>` initialization is active across Landing, Admin, 2D Studio, Audience, Audience 404, Projector Stage, and Public Projector HUD.
+- `pnpm dev` (`scripts/local-api.mjs`) serves live Vite React Fast Refresh + Tailwind v4 HMR alongside local D1/R2/Durable Object emulation and `/api/v1/sessions/:id/ws` WebSockets on a single port.
+- Production Vite builds emit `/assets/ui/agora-ui.css` (~8.0 kB gzip), `/assets/ui/entry-client.js` (~144 kB gzip), and `/assets/agora-reveal-plugin.js` (~5.0 kB gzip) into `apps/worker/public/assets/` for Cloudflare Workers Static Assets.
+- Canonical verification (`./init.sh`, `pnpm run format:check`, `pnpm run lint`, `pnpm run typecheck`, `pnpm run build`, all 16 test suites / 244 tests, and `pnpm run harness:victory`) passed with zero errors.
 
 ## Changed
 
-- The landing page has a working sample poll, reaction tallies, and Q&A with question posting and upvotes. Demo actions use browser memory.
+- Added `apps/web` (`@agora/web`) containing compact `shadcn/ui` primitives, `ThemeProvider` / `ThemeToggle`, all 8 React views, isomorphic SSR (`renderAgoraPageHtml`) + client hydration (`entry-client.tsx`), Vite-compiled `agora-reveal-plugin.ts`, and `web-ui.test.tsx`.
+- Replaced raw HTML/CSS/JS template literals in `apps/worker/src/web-shells.ts`, `apps/worker/src/editor-shell.ts`, `apps/worker/src/projector-stage.ts`, and `apps/worker/src/index.ts` with `@agora/web` SSR calls.
+- Enabled single-port Vite HMR in `scripts/local-api.mjs` and added `pnpm run build` to `init.sh`.
 
 ## Broken or Unverified
 
-- Production smoke covered the landing demo and an anonymous join on a fresh test session.
+- Remote Cloudflare production deployment has not been triggered on this branch (`migrate_vinext_cloudflare` is local).
 
 ## Next Best Step
 
-- Open https://agora-room.dev/#features to try the deployed demo.
+- Run `AGORA_API_PORT=18887 pnpm dev` and inspect the new compact UI and light/dark/system theme toggle across `/`, `/admin`, `/admin/editor/:id`, `/audience/:id`, and `/projector/:id`, or open a PR to deploy to Cloudflare Workers.
 
 ## Reproducer
 
-- Run `AGORA_API_PORT=18887 pnpm dev`, then open `http://127.0.0.1:18887/#features`.
-- Try the sample poll, then send reactions and post and upvote a question. Refresh to restore the initial values.
+- Run `AGORA_API_PORT=18887 pnpm dev`, then open `http://127.0.0.1:18887/` and `http://127.0.0.1:18887/admin`.
+- Edit any `.tsx` file under `apps/web/src/views/` to verify instant Vite HMR without losing local D1/DO session state.
 - Run `./init.sh`, `pnpm run format:check`, `pnpm run lint`, and `pnpm run harness:victory`.
