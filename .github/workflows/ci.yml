@@ -36,7 +36,7 @@ jobs:
 
       - name: Enable Auto-Merge (Rebase)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_AUTO_MERGE_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           echo "Enabling auto-merge with rebase for PR #${{ github.event.pull_request.number }}..."
           gh pr merge ${{ github.event.pull_request.number }} --auto --rebase || echo "Auto-merge already configured or PR will merge when checks pass."
