@@ -4,13 +4,12 @@ import type {
   PollResultsSummary,
   SlideMetadata,
 } from '@agora/contracts';
-import { MessageSquare, Users, X } from 'lucide-react';
+import { ChevronUp, MessageSquare, Star, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectorDeckBootstrap } from '../bootstrap';
 import { ThemeToggle } from '../components/theme/theme-toggle';
-import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
 import { buildSameOriginWsUrl, sanitizeIdentifier } from '../lib/utils';
+import '../styles/app-screens.css';
 
 interface FloatingEmoji {
   id: number;
@@ -198,14 +197,14 @@ export function ProjectorDeckPage({ session, presentation }: Omit<ProjectorDeckB
   const totalPollVotes = activePollSummary?.totalResponses ?? 0;
 
   return (
-    <div className="relative h-dvh w-screen overflow-hidden bg-black text-foreground">
+    <div className="wf-app relative h-dvh w-full overflow-hidden bg-black">
       <iframe
         ref={frameRef}
         id="projector-deck-frame"
         src={`/deck/${encodeURIComponent(presentation.id)}/index.html?sessionId=${encodeURIComponent(session.id)}&role=projection`}
         title={`${presentation.title} slide deck`}
         allow="autoplay; fullscreen"
-        className="fixed inset-0 z-10 h-dvh w-screen border-0 bg-black"
+        className="fixed inset-0 z-10 h-dvh w-full border-0 bg-black"
       />
 
       <div
@@ -223,22 +222,20 @@ export function ProjectorDeckPage({ session, presentation }: Omit<ProjectorDeckB
       <aside
         id="projector-hud"
         aria-label="Session connection and attendee metrics"
-        className="fixed right-5 bottom-5 z-40 flex items-center gap-2.5 rounded-xl border border-border bg-card/90 px-3 py-2 text-card-foreground shadow-2xl backdrop-blur-md select-none"
+        className="wf-app-panel fixed right-5 bottom-5 z-40 flex items-center gap-3 px-3 py-2 select-none"
       >
         <img
           src={qrSrc}
           alt="Audience Join QR code"
-          className="hud-qr h-10 w-10 rounded-md bg-white p-0.5 object-contain"
+          className="hud-qr h-10 w-10 border border-[var(--color-ink)] bg-white p-0.5 object-contain"
         />
         <div className="flex flex-col">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Join live at
-          </span>
+          <span className="text-xs font-medium text-muted-foreground">Join live at</span>
           <a
             href={`/audience/${encodeURIComponent(session.id)}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-mono text-xs font-bold text-primary hover:underline"
+            className="text-xs font-extrabold underline"
           >
             /audience/{session.id}
           </a>
@@ -246,25 +243,24 @@ export function ProjectorDeckPage({ session, presentation }: Omit<ProjectorDeckB
         <div
           aria-live="polite"
           title="Active attendees"
-          className="flex items-center gap-1 border-l border-border pl-2.5 text-xs font-semibold tabular-nums"
+          className="flex items-center gap-1 border-l border-[var(--color-rule)] pl-3 text-xs font-extrabold num"
         >
           <Users className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           <span id="attendee-count">{attendeeCount}</span>
         </div>
-        <Button
+        <button
           type="button"
           id="btn-toggle-qa"
-          variant="outline"
-          size="xs"
           aria-label="Toggle audience Q&A"
           onClick={() => setQaOpen((prev) => !prev)}
+          className="wf-app-btn wf-app-btn--compact"
         >
-          <MessageSquare className="h-3 w-3 text-primary" aria-hidden="true" />
-          <span id="qa-count" className="tabular-nums">
+          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+          <span id="qa-count" className="num">
             {pendingQuestions.length}
           </span>
-        </Button>
-        <ThemeToggle className="h-7 w-7" />
+        </button>
+        <ThemeToggle className="h-8 w-8" />
       </aside>
 
       <dialog
@@ -273,23 +269,22 @@ export function ProjectorDeckPage({ session, presentation }: Omit<ProjectorDeckB
         aria-modal="true"
         aria-labelledby="poll-modal-title"
         hidden={!pollOpen}
-        className="fixed inset-0 z-60 m-0 grid h-full w-full max-w-none max-h-none place-items-center border-0 bg-black/75 p-6 backdrop-blur-xs"
+        className="fixed inset-0 z-60 m-0 grid h-full w-full max-w-none max-h-none place-items-center border-0 bg-black/80 p-6"
       >
-        <div className="w-full max-w-xl rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl">
+        <div className="wf-app-panel w-full max-w-xl p-6">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <h2 id="poll-modal-title" className="text-lg font-bold tracking-tight">
+            <h2 id="poll-modal-title" className="text-lg font-extrabold">
               {activePollSummary?.question || 'Live Poll Results'}
             </h2>
-            <Button
+            <button
               type="button"
               id="btn-close-poll"
-              variant="ghost"
-              size="icon"
               aria-label="Close poll results"
               onClick={() => setPollOpen(false)}
+              className="wf-app-btn wf-app-btn--compact px-2"
             >
               <X className="h-4 w-4" aria-hidden="true" />
-            </Button>
+            </button>
           </div>
 
           <div
@@ -300,12 +295,15 @@ export function ProjectorDeckPage({ session, presentation }: Omit<ProjectorDeckB
                 typeof activePollSummary.averageRating === 'number'
               )
             }
-            className="mb-3 rounded-lg border border-primary/35 bg-primary/12 px-3 py-2 text-sm font-bold text-primary"
+            className="wf-app-chip wf-app-chip--live mb-3 w-fit"
           >
-            {activePollSummary?.type === 'rating' &&
-            typeof activePollSummary.averageRating === 'number'
-              ? `Average Rating: ★ ${activePollSummary.averageRating} / ${activePollSummary.ratingScale?.max ?? ((activePollSummary.options?.length ?? 0) || 5)}`
-              : ''}
+            <Star className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {activePollSummary?.type === 'rating' &&
+              typeof activePollSummary.averageRating === 'number'
+                ? `Average Rating: ${activePollSummary.averageRating} / ${activePollSummary.ratingScale?.max ?? ((activePollSummary.options?.length ?? 0) || 5)}`
+                : ''}
+            </span>
           </div>
 
           <ul id="poll-modal-options" className="grid gap-3">
@@ -315,16 +313,16 @@ export function ProjectorDeckPage({ session, presentation }: Omit<ProjectorDeckB
                 totalPollVotes > 0 ? Math.round((count / Math.max(1, totalPollVotes)) * 100) : 0;
               return (
                 <li key={opt.id} className="grid gap-1">
-                  <div className="flex justify-between text-xs font-semibold">
+                  <div className="flex justify-between text-xs font-extrabold">
                     <span>{opt.label || opt.id}</span>
-                    <span className="tabular-nums text-muted-foreground">
+                    <span className="num text-muted-foreground">
                       {count} ({pct}%)
                     </span>
                   </div>
-                  <div className="h-2.5 overflow-hidden rounded-full bg-secondary">
+                  <div className="wf-app-bar-track h-2.5">
                     <div
-                      className="h-full rounded-full bg-primary transition-all duration-300"
-                      style={{ width: `${pct}%` }}
+                      className="wf-app-bar-fill"
+                      style={{ transform: `scaleX(${pct / 100})` }}
                     />
                   </div>
                 </li>
@@ -334,7 +332,7 @@ export function ProjectorDeckPage({ session, presentation }: Omit<ProjectorDeckB
 
           <footer
             id="poll-modal-footer"
-            className="mt-4 text-right text-xs text-muted-foreground tabular-nums"
+            className="mt-4 text-right text-xs text-muted-foreground num"
           >
             Total Responses: {totalPollVotes}
           </footer>
@@ -347,42 +345,40 @@ export function ProjectorDeckPage({ session, presentation }: Omit<ProjectorDeckB
         aria-modal="true"
         aria-labelledby="qa-modal-title"
         hidden={!qaOpen}
-        className="fixed inset-0 z-60 m-0 grid h-full w-full max-w-none max-h-none place-items-center border-0 bg-black/75 p-6 backdrop-blur-xs"
+        className="fixed inset-0 z-60 m-0 grid h-full w-full max-w-none max-h-none place-items-center border-0 bg-black/80 p-6"
       >
-        <div className="w-full max-w-xl rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl">
+        <div className="wf-app-panel w-full max-w-xl p-6">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <h2 id="qa-modal-title" className="text-lg font-bold tracking-tight">
+            <h2 id="qa-modal-title" className="text-lg font-extrabold">
               Audience Q&amp;A
             </h2>
-            <Button
+            <button
               type="button"
               id="btn-close-qa"
-              variant="ghost"
-              size="icon"
               aria-label="Close Q&A"
               onClick={() => setQaOpen(false)}
+              className="wf-app-btn wf-app-btn--compact px-2"
             >
               <X className="h-4 w-4" aria-hidden="true" />
-            </Button>
+            </button>
           </div>
           <ul id="qa-modal-list" className="grid gap-2">
             {pendingQuestions.length === 0 ? (
               <li className="text-xs text-muted-foreground">No audience questions yet.</li>
             ) : (
               pendingQuestions.slice(0, 8).map((q) => (
-                <li
-                  key={q.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/40 px-3.5 py-2.5"
-                >
+                <li key={q.id} className="wf-app-subpanel flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold wrap-anywhere">{q.content}</p>
-                    <span className="text-xs text-muted-foreground">
-                      {q.participantName || 'Anonymous'} &middot; {q.status}
-                    </span>
+                    <p className="text-sm font-extrabold wrap-anywhere">{q.content}</p>
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span>{q.participantName || 'Anonymous'}</span>
+                      <span className="wf-app-chip">{q.status}</span>
+                    </div>
                   </div>
-                  <Badge variant="default" className="shrink-0 text-xs">
-                    ▲ {q.upvotes || 0}
-                  </Badge>
+                  <span className="wf-app-chip wf-app-chip--live shrink-0 num">
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{q.upvotes || 0}</span>
+                  </span>
                 </li>
               ))
             )}
@@ -443,16 +439,16 @@ export function ProjectorFallbackPage({ sessionId }: { sessionId: string }) {
     .sort((a, b) => b.upvotes - a.upvotes);
 
   return (
-    <div className="relative grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+    <div className="wf-app relative grid min-h-dvh place-items-center p-4">
       <div className="fixed top-3 right-3 z-20">
         <ThemeToggle />
       </div>
       <main
         id="projector-root"
-        className="grid min-h-[calc(100dvh-2rem)] w-[min(1200px,calc(100vw-2rem))] place-items-center rounded-2xl border border-border bg-card p-8 shadow-xl"
+        className="wf-app-panel grid min-h-[calc(100dvh-2rem)] w-[min(1200px,calc(100vw-2rem))] place-items-center p-8"
       >
         {!view ? (
-          <p className="text-sm text-muted-foreground">Loading projector view...</p>
+          <p className="text-sm text-muted-foreground">Loading projector view…</p>
         ) : currentSlide?.isQaSlide ? (
           <section className="projector-qa-slide w-full">
             <h2 className="text-center">{currentSlide.title || 'Live Q&A'}</h2>
@@ -464,7 +460,9 @@ export function ProjectorFallbackPage({ sessionId }: { sessionId: string }) {
               <ul className="projector-questions-list">
                 {qaQuestions.map((q) => (
                   <li key={q.id} className="projector-question-item">
-                    <span className="font-bold text-primary tabular-nums">{q.upvotes} votes</span>
+                    <span className="font-extrabold text-[var(--color-accent)] num">
+                      {q.upvotes} votes
+                    </span>
                     <span className="text-lg font-medium wrap-anywhere">{q.content}</span>
                   </li>
                 ))}

@@ -23,11 +23,9 @@ import {
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DeckEditorBootstrap } from '../bootstrap';
 import { ThemeToggle } from '../components/theme/theme-toggle';
-import { Badge } from '../components/ui/badge';
-import { Button, buttonVariants } from '../components/ui/button';
-import { Input, Label, Select, Textarea } from '../components/ui/fields';
 import { buildRevealPreviewHtml, compactSlideCoordinates } from '../lib/deck-preview';
 import { cn, normalizeAdminToken, stripTrailingSlashes } from '../lib/utils';
+import '../styles/app-screens.css';
 
 interface UploadedDeckImage {
   filename: string;
@@ -572,84 +570,83 @@ export function DeckStudioPage({
   const viewDeckHref = `${publicOrigin}/deck/${encodeURIComponent(presentation.id)}/index.html`;
 
   return (
-    <div className="grid h-dvh grid-rows-[auto_1fr] overflow-hidden bg-background text-foreground max-lg:h-auto max-lg:overflow-auto">
-      <header className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2">
-        <a href="/admin" className={cn(buttonVariants({ variant: 'outline', size: 'xs' }))}>
-          <ArrowLeft className="h-3 w-3" aria-hidden="true" />
-          Admin
+    <div className="wf-app grid h-dvh grid-rows-[auto_1fr] overflow-hidden max-lg:h-auto max-lg:overflow-auto">
+      <header className="wf-app-header flex flex-wrap items-center gap-2 px-3 py-2">
+        <a href="/admin" className="wf-app-btn wf-app-btn--compact">
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Admin</span>
         </a>
-        <Input
+        <input
           id="deck-title"
           aria-label="Presentation title"
           value={doc.title}
           onChange={(e) => setDoc((prev) => ({ ...prev, title: e.target.value }))}
-          className="h-8 min-w-44 max-w-xs flex-1 font-semibold"
+          className="wf-app-input wf-app-input--compact min-w-44 max-w-xs flex-1 font-extrabold"
         />
 
         <div className="flex items-center gap-1.5">
-          <Label htmlFor="deck-theme" className="text-[11px] text-muted-foreground">
+          <label htmlFor="deck-theme" className="text-xs text-muted-foreground">
             Theme
-          </Label>
-          <Select
+          </label>
+          <select
             id="deck-theme"
             aria-label="Reveal.js theme"
             value={doc.theme}
             onChange={(e) => setDoc((prev) => ({ ...prev, theme: e.target.value as RevealTheme }))}
-            className="h-8 w-28"
+            className="wf-app-select wf-app-select--compact w-28"
           >
             {themes.map((t) => (
               <option key={t} value={t}>
                 {capitalize(t)}
               </option>
             ))}
-          </Select>
+          </select>
         </div>
 
         <div className="flex items-center gap-1.5">
-          <Label htmlFor="deck-transition" className="text-[11px] text-muted-foreground">
+          <label htmlFor="deck-transition" className="text-xs text-muted-foreground">
             Transition
-          </Label>
-          <Select
+          </label>
+          <select
             id="deck-transition"
             aria-label="Slide transition"
             value={doc.transition}
             onChange={(e) =>
               setDoc((prev) => ({ ...prev, transition: e.target.value as RevealTransition }))
             }
-            className="h-8 w-26"
+            className="wf-app-select wf-app-select--compact w-28"
           >
             {transitions.map((tr) => (
               <option key={tr} value={tr}>
                 {capitalize(tr)}
               </option>
             ))}
-          </Select>
+          </select>
         </div>
 
         {accessEmail ? (
-          <Badge variant="outline" title="Authenticated via Cloudflare Access">
+          <span className="wf-app-chip" title="Authenticated via Cloudflare Access">
             {accessEmail}
-          </Badge>
+          </span>
         ) : (
-          <div className="flex items-center gap-1">
-            <Input
+          <div className="flex items-center gap-1.5">
+            <input
               id="editor-admin-token"
               type="password"
               aria-label="Admin token"
               value={adminToken}
               onChange={(e) => setAdminToken(e.target.value)}
               placeholder="Admin token"
-              className="h-8 w-32"
+              className="wf-app-input wf-app-input--compact w-32"
             />
-            <Button
+            <button
               type="button"
               id="btn-apply-token"
-              variant="outline"
-              size="xs"
               onClick={() => void loadEditorState()}
+              className="wf-app-btn wf-app-btn--compact"
             >
               Load
-            </Button>
+            </button>
           </div>
         )}
 
@@ -658,165 +655,162 @@ export function DeckStudioPage({
             id="save-status"
             aria-live="polite"
             className={cn(
-              'text-[11px] font-medium',
+              'text-xs font-medium',
               saveStatus.kind === 'error'
-                ? 'text-destructive'
+                ? 'text-[var(--color-error)]'
                 : saveStatus.kind === 'ok'
-                  ? 'text-emerald-600 dark:text-emerald-400'
+                  ? 'text-[var(--color-success)]'
                   : 'text-muted-foreground',
             )}
           >
             {saveStatus.text}
           </span>
           <ThemeToggle />
-          <Button
+          <button
             type="button"
             id="btn-save-deck"
-            size="sm"
             disabled={!deckLoaded}
             onClick={() => void saveDeck()}
+            className="wf-app-btn wf-app-btn--compact wf-app-btn--primary"
           >
             <Save className="h-3.5 w-3.5" aria-hidden="true" />
-            Save Deck
-          </Button>
+            <span>Save Deck</span>
+          </button>
           <a
             id="link-view-deck"
             href={viewDeckHref}
             target="_blank"
             rel="noopener noreferrer"
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
+            className="wf-app-btn wf-app-btn--compact"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            Present Deck
+            <span>Present Deck</span>
           </a>
-          <Button
+          <button
             type="button"
             id="btn-launch-session"
-            variant="success"
-            size="sm"
             disabled={!deckLoaded}
             onClick={() => void handleLaunchSession()}
+            className="wf-app-btn wf-app-btn--compact wf-app-btn--success"
           >
             <Play className="h-3.5 w-3.5" aria-hidden="true" />
-            Start Live Session
-          </Button>
+            <span>Start Live Session</span>
+          </button>
         </div>
       </header>
 
       <main className="grid min-h-0 grid-cols-[290px_minmax(0,1fr)_340px] max-lg:grid-cols-1">
         <section
           aria-label="2D Slide Matrix"
-          className="flex min-h-0 flex-col border-r border-border bg-card"
+          className="flex min-h-0 flex-col border-r-2 border-[var(--color-ink)] bg-[var(--color-paper)]"
         >
-          <div className="flex flex-col gap-2 border-b border-border p-2.5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                2D Slide Grid (4-Direction)
-              </h2>
-              <Badge id="slide-count-label" variant="secondary">
+          <div className="flex flex-col gap-2 border-b-2 border-[var(--color-ink)] p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-extrabold">2D Slide Grid (4-Direction)</h2>
+              <span id="slide-count-label" className="wf-app-chip num">
                 {doc.slides.length} {doc.slides.length === 1 ? 'slide' : 'slides'}
-              </Badge>
+              </span>
             </div>
             <div className="flex flex-wrap gap-1">
-              <Button
+              <button
                 type="button"
                 id="btn-add-h"
-                variant="outline"
-                size="xs"
                 onClick={handleAddHorizontal}
                 title="Add horizontal slide column"
+                className="wf-app-btn wf-app-btn--compact"
               >
                 <Plus className="h-3 w-3" aria-hidden="true" />
-                Slide &rarr;
-              </Button>
-              <Button
+                <span>Slide</span>
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+              </button>
+              <button
                 type="button"
                 id="btn-add-v"
-                variant="outline"
-                size="xs"
                 onClick={handleAddVertical}
                 title="Add vertical sub-slide below current"
+                className="wf-app-btn wf-app-btn--compact"
               >
                 <Plus className="h-3 w-3" aria-hidden="true" />
-                Sub-slide &darr;
-              </Button>
-              <Button
+                <span>Sub-slide</span>
+                <ArrowDown className="h-3 w-3" aria-hidden="true" />
+              </button>
+              <button
                 type="button"
                 id="btn-dup-slide"
-                variant="outline"
-                size="xs"
                 onClick={handleDuplicateSlide}
                 title="Duplicate selected slide"
+                aria-label="Duplicate selected slide"
+                className="wf-app-btn wf-app-btn--compact px-2"
               >
-                <Copy className="h-3 w-3" aria-hidden="true" />
-              </Button>
-              <Button
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
                 type="button"
                 id="btn-del-slide"
-                variant="destructive"
-                size="xs"
                 onClick={handleDeleteSlide}
                 title="Delete selected slide"
+                aria-label="Delete selected slide"
+                className="wf-app-btn wf-app-btn--compact wf-app-btn--danger px-2"
               >
-                <Trash2 className="h-3 w-3" aria-hidden="true" />
-              </Button>
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             </div>
             <div aria-label="Move selected slide" className="flex items-center gap-1">
-              <span className="mr-1 text-[10px] font-medium text-muted-foreground">Move:</span>
-              <Button
+              <span className="mr-1 text-xs text-muted-foreground">Move:</span>
+              <button
                 type="button"
                 id="btn-move-left"
-                variant="outline"
-                size="xs"
                 onClick={() => handleMoveSelected(-1, 0)}
                 title="Move slide left"
+                aria-label="Move slide left"
+                className="wf-app-btn wf-app-btn--compact px-2"
               >
                 <ArrowLeft className="h-3 w-3" aria-hidden="true" />
-              </Button>
-              <Button
+              </button>
+              <button
                 type="button"
                 id="btn-move-up"
-                variant="outline"
-                size="xs"
                 onClick={() => handleMoveSelected(0, -1)}
                 title="Move slide up in stack"
+                aria-label="Move slide up in stack"
+                className="wf-app-btn wf-app-btn--compact px-2"
               >
                 <ArrowUp className="h-3 w-3" aria-hidden="true" />
-              </Button>
-              <Button
+              </button>
+              <button
                 type="button"
                 id="btn-move-down"
-                variant="outline"
-                size="xs"
                 onClick={() => handleMoveSelected(0, 1)}
                 title="Move slide down in stack"
+                aria-label="Move slide down in stack"
+                className="wf-app-btn wf-app-btn--compact px-2"
               >
                 <ArrowDown className="h-3 w-3" aria-hidden="true" />
-              </Button>
-              <Button
+              </button>
+              <button
                 type="button"
                 id="btn-move-right"
-                variant="outline"
-                size="xs"
                 onClick={() => handleMoveSelected(1, 0)}
                 title="Move slide right"
+                aria-label="Move slide right"
+                className="wf-app-btn wf-app-btn--compact px-2"
               >
                 <ArrowRight className="h-3 w-3" aria-hidden="true" />
-              </Button>
+              </button>
             </div>
           </div>
 
           <section
             id="grid-container"
             aria-label="2D slide layout"
-            className="flex flex-1 items-start gap-2 overflow-auto p-2.5"
+            className="flex flex-1 items-start gap-2.5 overflow-auto p-2.5"
           >
             {columns.map(([colH, items]) => (
               <div
                 key={colH}
-                className="flex w-32 shrink-0 flex-col gap-1.5 rounded-lg border border-border bg-secondary/35 p-1.5"
+                className="flex w-32 shrink-0 flex-col gap-1.5 border-r border-[var(--color-rule)] pr-2 last:border-r-0 last:pr-0"
               >
-                <div className="flex items-center justify-between px-1 text-[10px] font-semibold text-muted-foreground">
+                <div className="flex items-center justify-between px-0.5 text-xs font-extrabold text-muted-foreground num">
                   <span>Col {colH + 1}</span>
                   <span>
                     {items.length} {items.length === 1 ? 'row' : 'rows'}
@@ -838,29 +832,29 @@ export function DeckStudioPage({
                     <button
                       key={`${slide.id}-${index}`}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => handleSelectSlide(index)}
                       className={cn(
-                        'grid w-full cursor-pointer gap-1 rounded-md border p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring',
+                        'grid w-full cursor-pointer gap-1 border-2 p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] active:translate-y-px',
                         active
-                          ? 'border-primary bg-primary/12 shadow-2xs'
-                          : 'border-border bg-card hover:bg-secondary/70',
+                          ? 'border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-accent-ink)]'
+                          : 'border-[var(--color-ink)] bg-[var(--color-paper-3)] text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]',
                       )}
                     >
-                      <span className="font-mono text-[10px] font-semibold text-primary">
+                      <span
+                        className={cn(
+                          'text-xs font-extrabold num',
+                          active ? 'text-[var(--color-accent-2)]' : 'text-[var(--color-accent)]',
+                        )}
+                      >
                         ({slide.horizontalIndex}, {slide.verticalIndex})
                       </span>
-                      <span className="truncate text-xs font-medium">
+                      <span className="truncate text-xs font-extrabold">
                         {slide.title || 'Untitled'}
                       </span>
-                      <span className="flex flex-wrap gap-1">
-                        <Badge variant="outline" className="px-1 py-0 text-[9px]">
-                          {slide.format}
-                        </Badge>
-                        {interactionLabel ? (
-                          <Badge variant="success" className="px-1 py-0 text-[9px]">
-                            {interactionLabel}
-                          </Badge>
-                        ) : null}
+                      <span className="flex flex-wrap gap-1 text-xs opacity-85">
+                        <span>{slide.format}</span>
+                        {interactionLabel ? <span>({interactionLabel})</span> : null}
                       </span>
                     </button>
                   );
@@ -870,54 +864,53 @@ export function DeckStudioPage({
           </section>
         </section>
 
-        <section aria-label="Live Reveal.js Preview" className="flex min-h-0 flex-col bg-zinc-950">
-          <div className="flex items-center justify-between gap-2 border-b border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
-            <span id="preview-coord" className="font-mono text-[11px]">
-              Column {(currentSlide?.horizontalIndex ?? 0) + 1} &middot; Row{' '}
+        <section
+          aria-label="Live Reveal.js Preview"
+          className="flex min-h-0 flex-col bg-[var(--color-plate)]"
+        >
+          <div className="flex items-center justify-between gap-2 border-b-2 border-[var(--color-ink)] bg-[var(--color-paper)] px-3 py-1.5 text-xs text-muted-foreground">
+            <span id="preview-coord" className="num font-medium">
+              Column {(currentSlide?.horizontalIndex ?? 0) + 1}, Row{' '}
               {(currentSlide?.verticalIndex ?? 0) + 1} ({currentSlide?.horizontalIndex ?? 0},{' '}
               {currentSlide?.verticalIndex ?? 0})
             </span>
             <div className="flex items-center gap-1">
-              <Button
+              <button
                 type="button"
                 id="btn-prev-left"
-                variant="outline"
-                size="xs"
                 aria-label="Preview left"
                 onClick={() => stepPreview('left')}
+                className="wf-app-btn wf-app-btn--compact px-2"
               >
                 <ArrowLeft className="h-3 w-3" aria-hidden="true" />
-              </Button>
-              <Button
+              </button>
+              <button
                 type="button"
                 id="btn-prev-up"
-                variant="outline"
-                size="xs"
                 aria-label="Preview up"
                 onClick={() => stepPreview('up')}
+                className="wf-app-btn wf-app-btn--compact px-2"
               >
                 <ArrowUp className="h-3 w-3" aria-hidden="true" />
-              </Button>
-              <Button
+              </button>
+              <button
                 type="button"
                 id="btn-prev-down"
-                variant="outline"
-                size="xs"
                 aria-label="Preview down"
                 onClick={() => stepPreview('down')}
+                className="wf-app-btn wf-app-btn--compact px-2"
               >
                 <ArrowDown className="h-3 w-3" aria-hidden="true" />
-              </Button>
-              <Button
+              </button>
+              <button
                 type="button"
                 id="btn-prev-right"
-                variant="outline"
-                size="xs"
                 aria-label="Preview right"
                 onClick={() => stepPreview('right')}
+                className="wf-app-btn wf-app-btn--compact px-2"
               >
                 <ArrowRight className="h-3 w-3" aria-hidden="true" />
-              </Button>
+              </button>
             </div>
           </div>
           <div className="flex min-h-96 flex-1 p-3">
@@ -927,49 +920,54 @@ export function DeckStudioPage({
               title="Live Reveal.js 2D slide preview"
               sandbox="allow-scripts allow-same-origin"
               srcDoc={previewSrcDoc}
-              className="h-full w-full rounded-lg border border-zinc-800 bg-black"
+              className="h-full w-full border-2 border-[var(--color-plate-rule)] bg-black"
             />
           </div>
         </section>
 
         <aside
           aria-label="Slide Inspector"
-          className="flex min-h-0 flex-col border-l border-border bg-card"
+          className="flex min-h-0 flex-col border-l-2 border-[var(--color-ink)] bg-[var(--color-paper)]"
         >
-          <div className="flex items-center justify-between border-b border-border px-3 py-2">
-            <h2 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              Slide Inspector
-            </h2>
-            <span id="inspector-coord" className="font-mono text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between border-b-2 border-[var(--color-ink)] px-3 py-2">
+            <h2 className="text-xs font-extrabold">Slide Inspector</h2>
+            <span id="inspector-coord" className="text-xs text-muted-foreground num">
               ({currentSlide?.horizontalIndex ?? 0}, {currentSlide?.verticalIndex ?? 0})
             </span>
           </div>
 
-          <div className="grid flex-1 content-start gap-2.5 overflow-y-auto p-3">
+          <div className="grid flex-1 content-start gap-3 overflow-y-auto p-3">
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1">
-                <Label htmlFor="slide-title">Slide Title</Label>
-                <Input
+                <label htmlFor="slide-title" className="text-xs font-medium">
+                  Slide Title
+                </label>
+                <input
                   id="slide-title"
                   value={currentSlide?.title ?? ''}
                   onChange={(e) => updateCurrentSlide((s) => ({ ...s, title: e.target.value }))}
+                  className="wf-app-input wf-app-input--compact"
                 />
               </div>
               <div className="grid gap-1">
-                <Label htmlFor="slide-id">Slide ID</Label>
-                <Input
+                <label htmlFor="slide-id" className="text-xs font-medium">
+                  Slide ID
+                </label>
+                <input
                   id="slide-id"
                   value={currentSlide?.id ?? ''}
                   onChange={(e) => updateCurrentSlide((s) => ({ ...s, id: e.target.value }))}
-                  className="font-mono"
+                  className="wf-app-input wf-app-input--compact"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1">
-                <Label htmlFor="slide-format">Authoring Format</Label>
-                <Select
+                <label htmlFor="slide-format" className="text-xs font-medium">
+                  Authoring Format
+                </label>
+                <select
                   id="slide-format"
                   value={currentSlide?.format ?? 'markdown'}
                   onChange={(e) =>
@@ -978,14 +976,17 @@ export function DeckStudioPage({
                       format: e.target.value as 'markdown' | 'html',
                     }))
                   }
+                  className="wf-app-select wf-app-select--compact"
                 >
                   <option value="markdown">Markdown</option>
                   <option value="html">HTML</option>
-                </Select>
+                </select>
               </div>
               <div className="grid gap-1">
-                <Label htmlFor="slide-transition">Slide Transition</Label>
-                <Select
+                <label htmlFor="slide-transition" className="text-xs font-medium">
+                  Slide Transition
+                </label>
+                <select
                   id="slide-transition"
                   value={currentSlide?.transition ?? ''}
                   onChange={(e) =>
@@ -994,6 +995,7 @@ export function DeckStudioPage({
                       transition: (e.target.value as RevealTransition) || undefined,
                     }))
                   }
+                  className="wf-app-select wf-app-select--compact"
                 >
                   <option value="">Deck Default</option>
                   {transitions.map((tr) => (
@@ -1001,34 +1003,34 @@ export function DeckStudioPage({
                       {capitalize(tr)}
                     </option>
                   ))}
-                </Select>
+                </select>
               </div>
             </div>
 
-            <div className="grid gap-1">
-              <Label htmlFor="slide-content">Slide Content</Label>
-              <div className="flex flex-wrap gap-1 pb-0.5">
+            <div className="grid gap-1.5">
+              <label htmlFor="slide-content" className="text-xs font-medium">
+                Slide Content
+              </label>
+              <div className="flex flex-wrap gap-1">
                 {(['heading', 'bullets', 'code', 'fragment', 'cols'] as const).map((kind) => (
-                  <Button
+                  <button
                     key={kind}
                     type="button"
-                    variant="outline"
-                    size="xs"
                     onClick={() => handleSnippetButton(kind)}
+                    className="wf-app-btn wf-app-btn--compact"
                   >
                     {kind === 'cols' ? '2-Col' : capitalize(kind)}
-                  </Button>
+                  </button>
                 ))}
-                <Button
+                <button
                   type="button"
                   id="btn-upload-img"
-                  variant="outline"
-                  size="xs"
                   onClick={() => imgInputRef.current?.click()}
+                  className="wf-app-btn wf-app-btn--compact"
                 >
                   <ImagePlus className="h-3 w-3" aria-hidden="true" />
-                  Image
-                </Button>
+                  <span>Image</span>
+                </button>
                 <input
                   ref={imgInputRef}
                   id="slide-img-input"
@@ -1042,32 +1044,37 @@ export function DeckStudioPage({
                   }}
                 />
               </div>
-              <Textarea
+              <textarea
                 ref={contentAreaRef}
                 id="slide-content"
                 rows={9}
                 value={currentSlide?.content ?? ''}
                 onChange={(e) => updateCurrentSlide((s) => ({ ...s, content: e.target.value }))}
                 onKeyDown={handleContentKeyDown}
-                className="font-mono text-xs leading-relaxed"
+                className="wf-app-textarea text-xs leading-relaxed"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1">
-                <Label htmlFor="slide-bg-color">Background Color</Label>
-                <Input
+                <label htmlFor="slide-bg-color" className="text-xs font-medium">
+                  Background Color
+                </label>
+                <input
                   id="slide-bg-color"
                   value={currentSlide?.backgroundColor ?? ''}
                   onChange={(e) =>
                     updateCurrentSlide((s) => ({ ...s, backgroundColor: e.target.value }))
                   }
                   placeholder="#0f172a"
+                  className="wf-app-input wf-app-input--compact"
                 />
               </div>
               <div className="grid gap-1">
-                <Label htmlFor="slide-bg-image">Background Image</Label>
-                <Input
+                <label htmlFor="slide-bg-image" className="text-xs font-medium">
+                  Background Image
+                </label>
+                <input
                   id="slide-bg-image"
                   list="uploaded-images-list"
                   value={currentSlide?.backgroundImage ?? ''}
@@ -1075,6 +1082,7 @@ export function DeckStudioPage({
                     updateCurrentSlide((s) => ({ ...s, backgroundImage: e.target.value }))
                   }
                   placeholder="images/hero.png"
+                  className="wf-app-input wf-app-input--compact"
                 />
                 <datalist id="uploaded-images-list">
                   {uploadedImages.map((img) => (
@@ -1085,42 +1093,50 @@ export function DeckStudioPage({
             </div>
 
             <div className="grid gap-1">
-              <Label htmlFor="slide-interaction">Audience interaction</Label>
-              <Select
+              <label htmlFor="slide-interaction" className="text-xs font-medium">
+                Audience interaction
+              </label>
+              <select
                 id="slide-interaction"
                 aria-describedby="slide-interaction-help"
                 value={interactionChoice}
                 onChange={(e) => applyInteraction(e.target.value as InteractionChoice)}
+                className="wf-app-select wf-app-select--compact"
               >
                 <option value="">None</option>
-                <option value="poll">Poll · one answer</option>
-                <option value="multiple">Poll · multiple answers</option>
-                <option value="binary">Poll · two answers</option>
-                <option value="rating">Poll · rating scale</option>
+                <option value="poll">Poll: one answer</option>
+                <option value="multiple">Poll: multiple answers</option>
+                <option value="binary">Poll: two answers</option>
+                <option value="rating">Poll: rating scale</option>
                 <option value="word-cloud">Word cloud</option>
                 <option value="qa">Q&amp;A</option>
-              </Select>
-              <small id="slide-interaction-help" className="text-[11px] text-muted-foreground">
+              </select>
+              <small id="slide-interaction-help" className="text-xs text-muted-foreground">
                 Starts when you reach this slide in a live session.
               </small>
             </div>
 
             {['poll', 'multiple', 'binary', 'rating', 'word-cloud'].includes(interactionChoice) ? (
               <div id="interaction-prompt-field" className="grid gap-1">
-                <Label htmlFor="interaction-prompt">Question or prompt</Label>
-                <Input
+                <label htmlFor="interaction-prompt" className="text-xs font-medium">
+                  Question or prompt
+                </label>
+                <input
                   id="interaction-prompt"
                   maxLength={280}
                   value={promptDraft}
                   onChange={(e) => applyInteraction(interactionChoice, { prompt: e.target.value })}
+                  className="wf-app-input wf-app-input--compact"
                 />
               </div>
             ) : null}
 
             {['poll', 'multiple', 'binary'].includes(interactionChoice) ? (
               <div id="interaction-options-field" className="grid gap-1">
-                <Label htmlFor="interaction-options">Answer options</Label>
-                <Textarea
+                <label htmlFor="interaction-options" className="text-xs font-medium">
+                  Answer options
+                </label>
+                <textarea
                   id="interaction-options"
                   rows={3}
                   aria-describedby="interaction-options-help"
@@ -1128,11 +1144,12 @@ export function DeckStudioPage({
                   onChange={(e) =>
                     applyInteraction(interactionChoice, { optionsText: e.target.value })
                   }
+                  className="wf-app-textarea text-xs"
                 />
-                <small id="interaction-options-help" className="text-[11px] text-muted-foreground">
+                <small id="interaction-options-help" className="text-xs text-muted-foreground">
                   {interactionChoice === 'binary'
                     ? 'Enter two options, one per line.'
-                    : 'Enter 2–10 options, one per line.'}
+                    : 'Enter 2 to 10 options, one per line.'}
                 </small>
               </div>
             ) : null}
@@ -1141,8 +1158,10 @@ export function DeckStudioPage({
               <div id="interaction-rating-field" className="grid gap-2">
                 <div className="grid grid-cols-2 gap-2">
                   <div className="grid gap-1">
-                    <Label htmlFor="interaction-min">Lowest score</Label>
-                    <Input
+                    <label htmlFor="interaction-min" className="text-xs font-medium">
+                      Lowest score
+                    </label>
+                    <input
                       id="interaction-min"
                       type="number"
                       min={0}
@@ -1151,11 +1170,14 @@ export function DeckStudioPage({
                       onChange={(e) =>
                         applyInteraction('rating', { min: Number(e.target.value) || 0 })
                       }
+                      className="wf-app-input wf-app-input--compact"
                     />
                   </div>
                   <div className="grid gap-1">
-                    <Label htmlFor="interaction-max">Highest score</Label>
-                    <Input
+                    <label htmlFor="interaction-max" className="text-xs font-medium">
+                      Highest score
+                    </label>
+                    <input
                       id="interaction-max"
                       type="number"
                       min={1}
@@ -1164,26 +1186,33 @@ export function DeckStudioPage({
                       onChange={(e) =>
                         applyInteraction('rating', { max: Number(e.target.value) || 5 })
                       }
+                      className="wf-app-input wf-app-input--compact"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="grid gap-1">
-                    <Label htmlFor="interaction-min-label">Low label</Label>
-                    <Input
+                    <label htmlFor="interaction-min-label" className="text-xs font-medium">
+                      Low label
+                    </label>
+                    <input
                       id="interaction-min-label"
                       maxLength={100}
                       value={ratingScale?.minLabel ?? ''}
                       onChange={(e) => applyInteraction('rating', { minLabel: e.target.value })}
+                      className="wf-app-input wf-app-input--compact"
                     />
                   </div>
                   <div className="grid gap-1">
-                    <Label htmlFor="interaction-max-label">High label</Label>
-                    <Input
+                    <label htmlFor="interaction-max-label" className="text-xs font-medium">
+                      High label
+                    </label>
+                    <input
                       id="interaction-max-label"
                       maxLength={100}
                       value={ratingScale?.maxLabel ?? ''}
                       onChange={(e) => applyInteraction('rating', { maxLabel: e.target.value })}
+                      className="wf-app-input wf-app-input--compact"
                     />
                   </div>
                 </div>
@@ -1191,28 +1220,29 @@ export function DeckStudioPage({
             ) : null}
 
             <div className="grid gap-1">
-              <Label htmlFor="slide-notes">Speaker Notes</Label>
-              <Textarea
+              <label htmlFor="slide-notes" className="text-xs font-medium">
+                Speaker Notes
+              </label>
+              <textarea
                 id="slide-notes"
                 rows={3}
                 value={currentSlide?.notes ?? ''}
                 onChange={(e) => updateCurrentSlide((s) => ({ ...s, notes: e.target.value }))}
-                placeholder="Private notes shown in Reveal speaker view (press S)..."
+                placeholder="Private notes shown in Reveal speaker view (press S)…"
+                className="wf-app-textarea text-xs"
               />
             </div>
 
-            <details className="rounded-md border border-border bg-secondary/25 px-2.5 py-2">
-              <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-                Deck Custom CSS
-              </summary>
+            <details className="wf-app-subpanel">
+              <summary className="cursor-pointer text-xs font-extrabold">Deck Custom CSS</summary>
               <div className="mt-2">
-                <Textarea
+                <textarea
                   id="deck-custom-css"
                   rows={4}
                   value={doc.customCss ?? ''}
                   onChange={(e) => setDoc((prev) => ({ ...prev, customCss: e.target.value }))}
                   placeholder=".reveal h1 { letter-spacing: -0.02em; }"
-                  className="font-mono text-xs"
+                  className="wf-app-textarea text-xs"
                 />
               </div>
             </details>

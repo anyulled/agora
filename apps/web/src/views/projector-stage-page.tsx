@@ -1,10 +1,10 @@
 import type { AudienceQuestion, AudienceSafeSessionView, SlideMetadata } from '@agora/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Square } from 'lucide-react';
 import type { ProjectorStageBootstrap } from '../bootstrap';
 import { ThemeToggle } from '../components/theme/theme-toggle';
-import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { buildSameOriginWsUrl, sanitizeIdentifier } from '../lib/utils';
+import { buildSameOriginWsUrl, cn, sanitizeIdentifier } from '../lib/utils';
+import '../styles/app-screens.css';
 
 const REVEAL_KEY_CODES: Readonly<Record<string, number>> = {
   ArrowLeft: 37,
@@ -335,7 +335,7 @@ export function ProjectorStagePage({
     .sort((a, b) => b.upvotes - a.upvotes);
 
   return (
-    <div className="relative min-h-dvh bg-background text-foreground">
+    <div className="wf-app relative min-h-dvh">
       {hasDeck ? (
         <iframe
           ref={frameRef}
@@ -353,7 +353,7 @@ export function ProjectorStagePage({
           className="grid min-h-dvh place-items-center px-6 py-12 text-center"
         >
           <div className="projector-slide-content">
-            <h1 className="text-4xl font-bold tracking-tight sm:text-6xl">
+            <h1 className="text-4xl font-extrabold sm:text-6xl">
               {slides.find((s) => s.id === currentSlideId)?.title || presentation.title}
             </h1>
           </div>
@@ -362,14 +362,14 @@ export function ProjectorStagePage({
 
       <nav
         aria-label="Presentation controls"
-        className="fixed top-3 right-3 z-30 flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-card/85 p-1 shadow-lg backdrop-blur-md"
+        className="fixed top-3 right-3 z-30 flex flex-wrap items-center gap-1.5 border-2 border-[var(--color-ink)] bg-[var(--color-paper)] p-1.5"
       >
         <ThemeToggle className="min-h-11 min-w-11 border-0 bg-transparent shadow-none" />
         <button
           ref={toggleQaRef}
           type="button"
           id="toggle-qa"
-          className="grid min-h-11 min-w-11 cursor-pointer place-items-center rounded-md text-base transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+          className="wf-app-btn min-h-11 min-w-11 px-0 border-0 text-base"
           aria-expanded={activePanel === 'qa'}
           aria-controls="qa-panel"
           aria-keyshortcuts="Q"
@@ -377,13 +377,13 @@ export function ProjectorStagePage({
           title="Q&A"
           onClick={() => openOrTogglePanel('qa')}
         >
-          <span aria-hidden="true">❔</span>
+          <span aria-hidden="true">{String.fromCodePoint(0x2754)}</span>
         </button>
         <button
           ref={toggleJoinRef}
           type="button"
           id="toggle-join"
-          className="grid min-h-11 min-w-11 cursor-pointer place-items-center rounded-md text-base transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+          className="wf-app-btn min-h-11 min-w-11 px-0 border-0 text-base"
           aria-expanded={activePanel === 'join'}
           aria-controls="join-panel"
           aria-keyshortcuts="J"
@@ -391,7 +391,7 @@ export function ProjectorStagePage({
           title="Join QR"
           onClick={() => openOrTogglePanel('join')}
         >
-          <span aria-hidden="true">👥</span>
+          <span aria-hidden="true">{String.fromCodePoint(0x1f465)}</span>
         </button>
         {sessionStatus !== 'completed' ? (
           <button
@@ -401,11 +401,9 @@ export function ProjectorStagePage({
             title="End session"
             disabled={endingSession}
             onClick={() => void handleEndSession()}
-            className="grid min-h-11 min-w-11 cursor-pointer place-items-center rounded-md text-destructive transition-colors hover:bg-destructive/15 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+            className="wf-app-btn wf-app-btn--danger min-h-11 min-w-11 px-0 border-0"
           >
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="currentColor">
-              <rect x="4" y="4" width="12" height="12" rx="2" />
-            </svg>
+            <Square className="h-4 w-4 fill-current" aria-hidden="true" />
           </button>
         ) : null}
       </nav>
@@ -414,27 +412,26 @@ export function ProjectorStagePage({
         id="qa-panel"
         aria-labelledby="qa-heading"
         hidden={activePanel !== 'qa'}
-        className="fixed inset-y-0 right-0 z-40 flex w-[min(100%,26rem)] flex-col overflow-y-auto border-l border-border bg-card p-4 shadow-2xl"
+        className="fixed inset-y-0 right-0 z-40 flex w-[min(100%,26rem)] flex-col overflow-y-auto border-l-2 border-[var(--color-ink)] bg-[var(--color-paper)] p-4"
       >
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 id="qa-heading" className="text-sm font-bold tracking-tight">
+        <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--color-rule)] pb-3">
+          <h2 id="qa-heading" className="text-sm font-extrabold">
             Audience Q&amp;A
           </h2>
-          <Button
+          <button
             ref={closeQaRef}
             type="button"
             id="close-qa"
-            variant="outline"
-            size="sm"
             onClick={closePanel}
+            className="wf-app-btn wf-app-btn--compact"
           >
             Close
-          </Button>
+          </button>
         </div>
         <output id="qa-status" className="mb-2 block text-xs text-muted-foreground">
           {qaStatus}
         </output>
-        <ul id="questions" className="grid gap-2">
+        <ul id="questions" className="grid gap-2.5">
           {qaLoadError && visibleQuestions.length === 0 ? (
             <li className="text-xs text-destructive">
               Could not load questions. Reopen this panel to try again.
@@ -443,55 +440,56 @@ export function ProjectorStagePage({
             <li className="text-xs text-muted-foreground">No audience questions yet.</li>
           ) : (
             visibleQuestions.map((question) => (
-              <li
-                key={question.id}
-                className="grid gap-2 rounded-md border border-border bg-secondary/35 p-3"
-              >
+              <li key={question.id} className="wf-app-subpanel grid gap-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <Badge variant="default">{question.upvotes} votes</Badge>
-                  <Badge variant={question.status === 'answered' ? 'success' : 'outline'}>
+                  <span className="wf-app-chip wf-app-chip--live num">
+                    {question.upvotes} votes
+                  </span>
+                  <span
+                    className={cn(
+                      'wf-app-chip',
+                      question.status === 'answered' && 'wf-app-chip--warn',
+                    )}
+                  >
                     {question.status}
-                  </Badge>
+                  </span>
                 </div>
                 <p className="whitespace-pre-wrap text-xs font-medium leading-relaxed wrap-anywhere">
                   {question.content}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  <Button
+                  <button
                     type="button"
                     id={`show-${question.id}`}
-                    variant="default"
-                    size="xs"
                     onClick={() => {
                       setSelectedQuestion(question.content);
                       setActivePanel(null);
                       setTimeout(() => clearQuestionRef.current?.focus(), 0);
                     }}
+                    className="wf-app-btn wf-app-btn--compact wf-app-btn--primary"
                   >
                     Show on screen
-                  </Button>
+                  </button>
                   {question.status !== 'answered' ? (
-                    <Button
+                    <button
                       type="button"
                       id={`answered-${question.id}`}
-                      variant="outline"
-                      size="xs"
                       disabled={busyQuestionId === question.id}
                       onClick={() => void handleModerateQuestion(question.id, 'answered')}
+                      className="wf-app-btn wf-app-btn--compact"
                     >
                       Mark answered
-                    </Button>
+                    </button>
                   ) : null}
-                  <Button
+                  <button
                     type="button"
                     id={`dismissed-${question.id}`}
-                    variant="ghost"
-                    size="xs"
                     disabled={busyQuestionId === question.id}
                     onClick={() => void handleModerateQuestion(question.id, 'dismissed')}
+                    className="wf-app-btn wf-app-btn--compact wf-app-btn--danger"
                   >
                     Dismiss
-                  </Button>
+                  </button>
                 </div>
               </li>
             ))
@@ -503,26 +501,25 @@ export function ProjectorStagePage({
         id="join-panel"
         aria-labelledby="join-heading"
         hidden={activePanel !== 'join'}
-        className="fixed inset-y-0 right-0 z-40 flex w-[min(100%,24rem)] flex-col overflow-y-auto border-l border-border bg-card p-4 shadow-2xl"
+        className="fixed inset-y-0 right-0 z-40 flex w-[min(100%,24rem)] flex-col overflow-y-auto border-l-2 border-[var(--color-ink)] bg-[var(--color-paper)] p-4"
       >
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 id="join-heading" className="text-sm font-bold tracking-tight">
+        <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--color-rule)] pb-3">
+          <h2 id="join-heading" className="text-sm font-extrabold">
             Join the session
           </h2>
-          <Button
+          <button
             ref={closeJoinRef}
             type="button"
             id="close-join"
-            variant="outline"
-            size="sm"
             onClick={closePanel}
+            className="wf-app-btn wf-app-btn--compact"
           >
             Close
-          </Button>
+          </button>
         </div>
         {session.qrCodeDataUrl ? (
           <img
-            className="join-qr mx-auto my-4 block h-auto w-64 rounded-lg border-8 border-white bg-white shadow-md"
+            className="join-qr mx-auto my-4 block h-auto w-64 border-2 border-[var(--color-ink)] bg-white p-2"
             width={320}
             height={320}
             src={session.qrCodeDataUrl}
@@ -533,7 +530,7 @@ export function ProjectorStagePage({
           href={audiencePath}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-2 rounded-md border border-border bg-secondary/40 px-3 py-2 text-center font-mono text-xs font-semibold text-primary hover:underline wrap-anywhere"
+          className="wf-app-subpanel mt-2 text-center text-xs font-extrabold underline wrap-anywhere"
         >
           {session.audienceUrl || audiencePath}
         </a>
@@ -543,29 +540,28 @@ export function ProjectorStagePage({
         id="question-display"
         aria-label="Selected audience question"
         hidden={!selectedQuestion}
-        className="fixed right-4 bottom-4 left-4 z-30 mx-auto max-w-3xl rounded-xl border border-border bg-card/95 p-4 shadow-2xl backdrop-blur-md"
+        className="wf-app-plate fixed right-4 bottom-4 left-4 z-30 mx-auto max-w-3xl p-5"
       >
         <p
           id="selected-question"
-          className="mb-3 whitespace-pre-wrap text-lg font-semibold leading-snug sm:text-2xl wrap-anywhere"
+          className="mb-3 whitespace-pre-wrap text-lg font-extrabold leading-snug sm:text-2xl wrap-anywhere"
         >
           {selectedQuestion}
         </p>
-        <Button
+        <button
           ref={clearQuestionRef}
           type="button"
           id="clear-question"
-          variant="outline"
-          size="sm"
           onClick={hideQuestionBanner}
+          className="wf-app-btn wf-app-btn--compact border-current text-current hover:bg-white hover:text-black"
         >
           Hide question
-        </Button>
+        </button>
       </section>
 
       <output
         id="stage-status"
-        className="fixed bottom-3 left-3 z-40 block rounded-md border border-border bg-card/90 px-2.5 py-1 text-xs font-medium shadow-md empty:hidden"
+        className="fixed bottom-3 left-3 z-40 block border-2 border-[var(--color-ink)] bg-[var(--color-paper)] px-3 py-1.5 text-xs font-medium empty:hidden"
       >
         {stageStatus}
       </output>

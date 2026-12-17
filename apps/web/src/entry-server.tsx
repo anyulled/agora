@@ -46,12 +46,14 @@ export function renderAgoraPageHtml(
   const cssLink = options?.devClientEntry
     ? ''
     : '<link rel="stylesheet" href="/assets/ui/agora-ui.css" />';
+  const fontLinks =
+    '<link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin /><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />';
   const extraMeta =
     bootstrap.page === 'landing'
-      ? '<meta name="description" content="Run interactive Reveal.js presentations with live Q&amp;A, polls, word clouds, and an audience companion." />'
+      ? `<meta name="description" content="Run interactive Reveal.js presentations with live Q&amp;A, polls, word clouds, and an audience companion." />${fontLinks}`
       : bootstrap.page === 'projector-stage'
-        ? '<meta name="referrer" content="no-referrer" />'
-        : '';
+        ? `<meta name="referrer" content="no-referrer" />${fontLinks}`
+        : fontLinks;
 
   return [
     '<!DOCTYPE html>',
