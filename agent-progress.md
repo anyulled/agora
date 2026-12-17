@@ -1,5 +1,14 @@
 # Agora Engineering Progress Log
 
+## Session 045 Full @agora/web Redesign (Plus Jakarta Sans + Indigo/Coral/Amber Light+Dark) — 2026-12-17
+- **Design System (`DESIGN.md`, `apps/web/src/styles/tokens.css`, `apps/web/src/styles/base.css`)**:
+  - Locked a dual-mode (`light` + `dark`) OKLCH design system pairing **Indigo (`264°`)** with warm complementary **Coral/Terracotta (`26°–28°`)** and **Amber (`78°`)** section/panel backgrounds, `Plus Jakarta Sans` display/body typography, and `JetBrains Mono` for coordinates and tabular figures.
+  - Loaded `Plus Jakarta Sans` and `JetBrains Mono` in `apps/web/src/entry-server.tsx`.
+- **Landing & App Views (`apps/web/src/styles/landing.css`, `apps/web/src/styles/app-screens.css`, `apps/web/src/views/*.tsx`)**:
+  - Redesigned `landing-page.tsx` with a Stage hero containing an interactive 16:9 sample presentation switcher, labeled architecture SVG diagram, live poll, interactive Q&A/reactions on a warm coral band, full-bleed deep-indigo 2D slide thumbnail matrix, workflow rows, and indigo-tinted closing band.
+  - Applied the same locked system, smooth radii (`14px`/`8px`), and tinted panel rhythm to `audience-page.tsx`, `audience-not-found-page.tsx`, `admin-page.tsx`, `projector-stage-page.tsx`, `projector-deck-page.tsx`, and `deck-studio-page.tsx` while preserving all existing links, fields, handlers, invariants, and test hooks.
+- Verification: Hallmark `sloplint` (0 FAIL, 0 REFLEX), `pnpm run format && ./init.sh && pnpm run verify` (16/16 test files, 244/244 tests, 0 lint/typecheck/architecture/duplication/OpenAPI/Mermaid errors, 3-layer Victory Detector).
+
 ## Session 044 RevealMermaid, QR Code, On-Slide Polls & Web-Shell Fixes — 2026-12-08
 - **Reveal.js Mermaid & 2D Navigation (`packages/domain/src/deck-editor.ts`, `apps/worker/src/editor-shell.ts`, `packages/domain/src/__tests__/domain.test.ts`)**:
   - Wired `reveal.js-mermaid-plugin@11.15.0` (`RevealMermaid`) and responsive SVG sizing into `compileDeckToRevealHtml` and `buildPreviewHtml` for C4 Context/Container/Component diagrams.
