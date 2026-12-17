@@ -435,24 +435,48 @@ export function LandingPage({ adminLoginHref }: { adminLoginHref: string }) {
               >
                 <div className="wf-plate__bar">
                   <div className="wf-stage-tabs" role="tablist" aria-label="Sample deck slides">
-                    {HERO_SLIDES.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={s.id === heroSlide.id}
-                        onClick={() => setActiveHeroSlide(s.id)}
-                        className="wf-stage-tab"
-                      >
-                        {s.tab}
-                      </button>
-                    ))}
+                    {HERO_SLIDES.map((s, idx) => {
+                      const isSelected = s.id === heroSlide.id;
+                      return (
+                        <button
+                          key={s.id}
+                          id={`hero-tab-${s.id}`}
+                          type="button"
+                          role="tab"
+                          aria-selected={isSelected}
+                          aria-controls="hero-slide-panel"
+                          tabIndex={isSelected ? 0 : -1}
+                          onClick={() => setActiveHeroSlide(s.id)}
+                          onKeyDown={(e) => {
+                            let nextIdx = idx;
+                            if (e.key === 'ArrowRight') nextIdx = (idx + 1) % HERO_SLIDES.length;
+                            else if (e.key === 'ArrowLeft')
+                              nextIdx = (idx - 1 + HERO_SLIDES.length) % HERO_SLIDES.length;
+                            else if (e.key === 'Home') nextIdx = 0;
+                            else if (e.key === 'End') nextIdx = HERO_SLIDES.length - 1;
+                            else return;
+                            e.preventDefault();
+                            const nextSlide = HERO_SLIDES[nextIdx]!;
+                            setActiveHeroSlide(nextSlide.id);
+                            document.getElementById(`hero-tab-${nextSlide.id}`)?.focus();
+                          }}
+                          className="wf-stage-tab"
+                        >
+                          {s.tab}
+                        </button>
+                      );
+                    })}
                   </div>
                   <span className="wf-plate__badge num">{pollTotal} votes</span>
                 </div>
 
                 <div className="wf-plate__body">
-                  <div className="wf-slide-canvas">
+                  <div
+                    id="hero-slide-panel"
+                    role="tabpanel"
+                    aria-labelledby={`hero-tab-${heroSlide.id}`}
+                    className="wf-slide-canvas"
+                  >
                     <div className="wf-slide-canvas__head">
                       <span className="wf-slide-canvas__coord num">{heroSlide.coord}</span>
                       <span className="wf-teal-pill">
@@ -460,7 +484,7 @@ export function LandingPage({ adminLoginHref }: { adminLoginHref: string }) {
                         <span>Synced to projector</span>
                       </span>
                     </div>
-                    <div>
+                    <div aria-live="polite">
                       <div className="wf-slide-canvas__title">{heroSlide.title}</div>
                       <p className="wf-plate__muted mt-1">{heroSlide.caption}</p>
                     </div>
@@ -801,9 +825,11 @@ export function LandingPage({ adminLoginHref }: { adminLoginHref: string }) {
                   <span className="wf-live-dot" aria-hidden="true" />
                   <span>{activeSlide.role}</span>
                 </span>
-                <div className="wf-plate__slide-num num">{activeSlide.coord}</div>
-                <h3>{activeSlide.title}</h3>
-                <p>{activeSlide.audienceLine}</p>
+                <div aria-live="polite" className="grid gap-2">
+                  <div className="wf-plate__slide-num num">{activeSlide.coord}</div>
+                  <h3>{activeSlide.title}</h3>
+                  <p>{activeSlide.audienceLine}</p>
+                </div>
               </div>
             </div>
           </div>

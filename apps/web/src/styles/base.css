@@ -32,11 +32,13 @@ html {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
-.agora-landing a,
-.wf-app a {
-  color: inherit;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.16em;
+@layer base {
+  .agora-landing a,
+  .wf-app a {
+    color: inherit;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.16em;
+  }
 }
 .agora-landing h1,
 .agora-landing h2,
