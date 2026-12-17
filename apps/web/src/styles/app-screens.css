@@ -206,6 +206,10 @@
   color: var(--color-accent-ink);
 }
 
+.dark .wf-app-btn--danger:hover {
+  color: var(--color-paper);
+}
+
 .wf-app-input,
 .wf-app-select,
 .wf-app-textarea {

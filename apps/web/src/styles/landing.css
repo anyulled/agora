@@ -330,6 +330,12 @@
   color: var(--color-accent-ink);
 }
 
+.wf-plate :focus-visible,
+.wf-section--plate :focus-visible {
+  outline: 2px solid var(--color-accent-2);
+  outline-offset: 2px;
+}
+
 .wf-plate__badge {
   padding: var(--space-2xs) var(--space-sm);
   border-radius: var(--radius-pill);
